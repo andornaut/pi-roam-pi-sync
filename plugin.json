@@ -1,0 +1,8 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "andornaut.pi-sync",
+  "version": "0.1.0",
+  "title": "Pi sync",
+  "description": "Mirror Pi Roam's default model, filtered model list and compaction limits into the pi CLI's settings.",
+  "requires": ["pi.providers", "pi.sessions"]
+}

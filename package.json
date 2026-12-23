@@ -1,0 +1,68 @@
+{
+  "name": "@andornaut/pi-roam-pi-sync",
+  "version": "0.1.0",
+  "description": "Mirror Pi Roam's default model, filtered model list and compaction limits into the pi CLI's settings.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andornaut/pi-roam-pi-sync.git"
+  },
+  "bugs": {
+    "url": "https://github.com/andornaut/pi-roam-pi-sync/issues"
+  },
+  "homepage": "https://github.com/andornaut/pi-roam-pi-sync#readme",
+  "keywords": [
+    "pi",
+    "pi-roam",
+    "plugin",
+    "settings",
+    "sync"
+  ],
+  "type": "module",
+  "files": [
+    "*.ts",
+    "plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=26.15.1"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.11.0"
+  },
+  "dependencies": {
+    "@andornaut/pi-roam-context-autocompact": "https://codeload.github.com/andornaut/pi-roam-context-autocompact/tar.gz/b4cfde01823287ae78261a1842158d9d51def6d8",
+    "@andornaut/pi-roam-model-filter": "https://codeload.github.com/andornaut/pi-roam-model-filter/tar.gz/64e1203616707cddeefd22fbefb7d3deb1c75ac6"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "1.11.0",
+    "@eslint/js": "^9.39.5",
+    "@types/node": "26.6.12",
+    "eslint": "^9.39.5",
+    "eslint-plugin-import-x": "4.20.4",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-simple-import-sort": "^14",
+    "eslint-plugin-sort-destructure-keys": "^3",
+    "globals": "^17.15.1",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.1",
+    "prettier": "3.10.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-7": "npm:typescript@7.1.1-rc",
+    "typescript-eslint": "^8.77.0"
+  },
+  "overrides": {
+    "semver": "7.8.6"
+  },
+  "scripts": {
+    "format": "prettier --write . && eslint --fix .",
+    "lint": "prettier --check . && eslint --max-warnings 0 .",
+    "check": "node node_modules/typescript-7/bin/tsc -p . && npm run lint && pi-roam plugin check .",
+    "test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
+    "prepare": "husky"
+  },
+  "private": true
+}

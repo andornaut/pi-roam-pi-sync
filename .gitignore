@@ -1,0 +1,28 @@
+node_modules/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+coverage/
+.*-kit/
+.worktrees/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# AI agent instructions, local only
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+/.agents/*
+!/.agents/skills/
+/.claude/*
+!/.claude/skills
+
+# Local release archive output
+/dist/
