@@ -16,6 +16,7 @@ if [ "$action" = check ] || [ "$action" = lint ]; then
 fi
 if [ "$action" = check ] || [ "$action" = test ]; then
     npm test >&2
+    npm run test:page >&2
 fi
 if [ "$action" = check ] || [ "$action" = build ]; then
     npm pack --dry-run >&2

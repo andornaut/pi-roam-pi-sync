@@ -6,12 +6,12 @@ The Make/container convention follows `github-config-drift`. Each repository own
 
 `make check` is the required Make target. It runs the complete verification gate in containers and fails when a check fails. Additional targets are project-owned:
 
-| Target       | Checks                                                             |
-| ------------ | ------------------------------------------------------------------ |
-| `make check` | Static checks, tests, markdownlint, ShellCheck and package dry run |
-| `make lint`  | Static checks, markdownlint and ShellCheck                         |
-| `make test`  | Tests                                                              |
-| `make build` | Package dry run                                                    |
+| Target       | Checks                                                                              |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `make check` | Static checks, unit and browser tests, markdownlint, ShellCheck and package dry run |
+| `make lint`  | Static checks, markdownlint and ShellCheck                                          |
+| `make test`  | Unit, protocol and browser tests                                                    |
+| `make build` | Package dry run                                                                     |
 
 ## CI
 
