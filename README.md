@@ -5,7 +5,7 @@
 
 Mirror Pi Roam's settings into the `pi` CLI, so both start with the same model, offer the same models and compact at the same point. The sync is one way, from Pi Roam to Pi.
 
-## Behavior
+## Features
 
 The plugin syncs on events, with no timer, and changes Pi's `settings.json` only when it differs:
 
@@ -26,12 +26,6 @@ Starting `pi` needs no sync of its own: while Pi Roam runs, the file is already 
 - Pi compacts only while blocking, so it starts at Pi Roam's **background** target: `reserveTokens` is the context window minus that target.
 - A running `pi` session keeps the settings it started with.
 
-## Settings
-
-The plugin has no settings of its own. Change the values in Pi Roam: session defaults, **Model filters** and **Context autocompact**.
-
-It writes `settings.json` in `PI_CODING_AGENT_DIR` of the Pi Roam server's environment, else in `~/.pi/agent`. If the file is missing, nothing is written; start `pi` once to create it. If its folder is missing when Pi Roam starts, restart Pi Roam afterwards.
-
 ## Requirements
 
 - Pi Roam `^1.11.0`
@@ -49,6 +43,12 @@ pi-roam plugin install git:github.com/andornaut/pi-roam-pi-sync
 Restart Pi Roam if the Plugins page requests it. A foreground server started with `pi-roam server` must be restarted by its operator.
 
 To stop the sync, turn the plugin off or uninstall it. The last written values stay in Pi's `settings.json`.
+
+## Configuration
+
+The plugin has no settings of its own. Change the values in Pi Roam: session defaults, **Model filters** and **Context autocompact**.
+
+It writes `settings.json` in `PI_CODING_AGENT_DIR` of the Pi Roam server's environment, else in `~/.pi/agent`. If the file is missing, nothing is written; start `pi` once to create it. If its folder is missing when Pi Roam starts, restart Pi Roam afterwards.
 
 ## Privacy and safety
 

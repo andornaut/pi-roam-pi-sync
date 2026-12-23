@@ -30,6 +30,8 @@ The shared [stock helper](../tests/container/stock) copies selected public sourc
 
 Checks run as nonroot UID `19001`, with temporary HOME and scratch storage, a read-only root filesystem, dropped capabilities and no privilege escalation. Defaults are four CPUs, 4 GiB memory, bounded processes and `nofile=256:256`. Set `CHECK_CPUS` on runners with fewer than four CPUs. Project resource settings may also adjust memory and scratch sizes. Dependency setup may explicitly enable bridge networking; other invocations default to no network.
 
+Dependency installation uses `npm ci --maxsockets=1` to stay within the default `nofile=256:256` limit. All other isolation settings are unchanged.
+
 Projects write ordinary build outputs. The shared helper also permits an explicit output-directory bind when a project needs files from a container. Artifacts remain in scratch unless an output directory is explicitly supplied.
 
 ## References
