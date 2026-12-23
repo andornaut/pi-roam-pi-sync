@@ -7,7 +7,13 @@ Mirror Pi Roam's settings into the `pi` CLI, so both start with the same model, 
 
 ## Behavior
 
-The plugin reads Pi Roam's settings at its start and every 30 seconds, and changes Pi's `settings.json` only when they differ.
+The plugin syncs on events, with no timer, and changes Pi's `settings.json` only when it differs:
+
+- **Pi Roam starts**, or the plugin is installed or reloaded.
+- **A synced setting or the model catalog changes in Pi Roam.**
+- **Pi's `settings.json` changes**, so a value changed in Pi is put back.
+
+Starting `pi` needs no sync of its own: while Pi Roam runs, the file is already current when `pi` reads it. A change made while Pi Roam is stopped is corrected when it next starts. Only a failed sync is retried on a timer, after a minute.
 
 | Pi setting                                                | Source in Pi Roam                                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -15,7 +21,7 @@ The plugin reads Pi Roam's settings at its start and every 30 seconds, and chang
 | `enabledModels`                                           | The models that [Model filter](https://github.com/andornaut/pi-roam-model-filter) shows    |
 | `compaction.modelOverrides`                               | [Context autocompact](https://github.com/andornaut/pi-roam-context-autocompact) thresholds |
 
-- Pi Roam wins: a change of these settings in Pi is replaced at the next check. Every other setting is kept.
+- Pi Roam wins: a change of these settings in Pi is put back at once. Every other setting is kept.
 - Without the model filter or compaction plugin, its setting in Pi is left as it is. An empty filtered list is not written, because Pi reads it as every model.
 - Pi compacts only while blocking, so it starts at Pi Roam's **background** target: `reserveTokens` is the context window minus that target.
 - A running `pi` session keeps the settings it started with.
@@ -24,7 +30,7 @@ The plugin reads Pi Roam's settings at its start and every 30 seconds, and chang
 
 The plugin has no settings of its own. Change the values in Pi Roam: session defaults, **Model filters** and **Context autocompact**.
 
-It writes `settings.json` in `PI_CODING_AGENT_DIR` of the Pi Roam server's environment, else in `~/.pi/agent`. If the file is missing, nothing is written; start `pi` once to create it.
+It writes `settings.json` in `PI_CODING_AGENT_DIR` of the Pi Roam server's environment, else in `~/.pi/agent`. If the file is missing, nothing is written; start `pi` once to create it. If its folder is missing when Pi Roam starts, restart Pi Roam afterwards.
 
 ## Requirements
 

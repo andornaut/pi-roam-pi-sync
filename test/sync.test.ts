@@ -1,5 +1,5 @@
-// The whole path on a real server: Pi Roam's settings, read as the server, written to Pi's file by the plugin. One
-// server serves every case: each only reads.
+// The whole path on a real server: each change of a setting reaches Pi's file. The cases share one server, and
+// each builds on the ones before.
 
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -10,18 +10,30 @@ import { after, before, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
+import { CompactionSettingsKind } from "@andornaut/pi-roam-context-autocompact/contract";
+import { ModelFiltersKind } from "@andornaut/pi-roam-model-filter/contract";
 import {
+  BACKGROUND_CONTEXT as context,
+  type Ctx,
+  type IdOf,
+  type KindName,
+  type PiRoamPrincipal,
+  type ThingId,
+  ThingsList,
+  withTicks,
+  type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
+import {
+  ids,
   owner,
   TEST_MODEL_PROVIDER,
   testModelProvider,
   type TestServer,
   testServer,
 } from "@earendil-works/pi-roam/v1/testing";
-
-import { mergedSettings, type RoamSnapshot } from "../settings.ts";
-import { readSnapshot } from "../snapshot.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SIBLINGS = ["pi-roam-model-filter", "pi-roam-context-autocompact"];
@@ -71,31 +83,63 @@ try {
 }
 
 let folder: string;
-let server: TestServer | undefined;
-let snapshot: RoamSnapshot;
+let server: TestServer;
+let pi: WorkspaceId;
+let provider: ProviderId;
 
-const settings = async () =>
-  JSON.parse(await readFile(join(folder, "settings.json"), "utf8"));
+type Settings = Record<string, unknown> & {
+  readonly compaction?: {
+    readonly modelOverrides: Record<string, { readonly reserveTokens: number }>;
+  };
+};
+
+const path = () => join(folder, "settings.json");
+const settings = async (): Promise<Settings> =>
+  JSON.parse(await readFile(path(), "utf8"));
+
+/** Pi's settings once `done` holds of them, else as they are after 10 seconds, long before a retry is due. */
+async function settled(
+  done: (now: Settings) => boolean,
+  deadline = Date.now() + 10_000,
+): Promise<Settings> {
+  const now = await settings().catch((): Settings => ({}));
+  if (done(now) || Date.now() > deadline) {
+    return now;
+  }
+  await delay(50);
+  return settled(done, deadline);
+}
+
+/** Runs `change` on the one thing of `kind` in Pi, as the server. */
+async function onThing(
+  kind: { readonly name: KindName },
+  change: (thing: ThingId, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>,
+): Promise<void> {
+  await server.host.root(async (ctx) => {
+    const list = await ctx.get(ThingsList, {
+      workspace: pi,
+      kind: kind.name,
+      from: "here",
+    });
+    const watch = await list.list.watch(ctx);
+    await watch.stop();
+    await change(watch.value.rows[0]!.thing, ctx);
+  }, context);
+}
 
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "pi-sync-"));
-  await writeFile(join(folder, "settings.json"), '{"theme":"dark"}');
+  await writeFile(path(), '{"theme":"dark"}');
   process.env.PI_CODING_AGENT_DIR = folder;
   const plugins = [
     ...(await staged(join(folder, "stage"))),
     TEST_MODEL_PROVIDER,
   ];
-  const first = await testServer({ plugins }, context);
-  server = first;
-  const by = await owner(first, context);
-  const workspace = await first.host.root(
+  server = await testServer({ plugins }, context);
+  pi = await server.host.root(
     async (ctx) => (await ctx.get(Things, {})).pi({}, ctx),
     context,
   );
-  await testModelProvider(first, { workspace, by }, context);
-  // With a model provider from its beginning, the second start has something to write.
-  server = await first.restart(context);
-  snapshot = await server.host.root(readSnapshot, context);
 });
 
 after(async () => {
@@ -104,34 +148,88 @@ after(async () => {
   await rm(folder, { force: true, recursive: true });
 });
 
-it("reads the offered models under the provider id their definitions carry", () => {
-  assert.deepEqual(
-    snapshot.models.map(({ model, provider }) => `${provider}/${model}`),
-    ["faux/faux-1", "faux/faux-thinking"],
+it("writes the limits of a new provider's models under the provider id Pi uses, and keeps other settings", async () => {
+  const by = await owner(server, context);
+  provider = await testModelProvider(server, { workspace: pi, by }, context);
+  const now = await settled(({ compaction }) => compaction !== undefined);
+  assert.equal(now.theme, "dark");
+  assert.deepEqual(Object.keys(now.compaction?.modelOverrides ?? {}), [
+    "faux/faux-1",
+    "faux/faux-thinking",
+  ]);
+  // The seeded allowlist names no faux model, and an empty list is not written.
+  assert.equal(now.enabledModels, undefined);
+});
+
+it("follows the model filters", async () => {
+  await onThing(ModelFiltersKind, async (thing, ctx) => {
+    const ref = await ctx.get(ModelFiltersKind.contract, {
+      workspace: pi,
+      thing: thing as IdOf<typeof ModelFiltersKind>,
+    });
+    await withTicks(ref, "edit")!.configure(
+      { filters: [{ kind: "exclude", enabled: true, pattern: "thinking" }] },
+      ctx,
+    );
+  });
+  const now = await settled(({ enabledModels }) => enabledModels !== undefined);
+  assert.deepEqual(now.enabledModels, ["faux/faux-1"]);
+});
+
+it("follows the compaction thresholds", async () => {
+  await onThing(CompactionSettingsKind, async (thing, ctx) => {
+    const ref = await ctx.get(CompactionSettingsKind.contract, {
+      workspace: pi,
+      thing: thing as IdOf<typeof CompactionSettingsKind>,
+    });
+    await withTicks(ref, "edit")!.configure({ backgroundKiB: 50 }, ctx);
+  });
+  const reserve = (now: Settings) =>
+    now.compaction?.modelOverrides["faux/faux-1"]?.reserveTokens;
+  const expected = 128_000 - 50 * 1024;
+  assert.equal(
+    reserve(await settled((now) => reserve(now) === expected)),
+    expected,
   );
 });
 
-it("reads the seeded thresholds and applies the seeded filters", () => {
-  assert.deepEqual(snapshot.thresholds, {
-    softTargetTokens: 512 * 1024,
-    hardTargetTokens: 768 * 1024,
+it("follows the session defaults", async () => {
+  await onThing(SessionDefaultsKind, async (thing, ctx) => {
+    const ref = await ctx.get(SessionDefaultsKind.contract, {
+      workspace: pi,
+      thing: thing as IdOf<typeof SessionDefaultsKind>,
+    });
+    await withTicks(ref, "edit")!.setFields(
+      { model: { provider, model: ids.model("faux-1"), thinking: "off" } },
+      ctx,
+    );
   });
-  // The seeded allowlist names no faux model.
-  assert.deepEqual(snapshot.visible, []);
+  const now = await settled(({ defaultModel }) => defaultModel !== undefined);
+  assert.equal(now.defaultProvider, "faux");
+  assert.equal(now.defaultModel, "faux-1");
+  assert.equal(now.defaultThinkingLevel, "off");
 });
 
-it("writes Pi's file at its start and keeps the settings it does not own", async () => {
-  const deadline = Date.now() + 20_000;
-  const written = async (): Promise<Record<string, unknown>> => {
-    const now = await settings();
-    if (now.compaction !== undefined || Date.now() > deadline) {
-      return now;
-    }
-    await delay(100);
-    return written();
-  };
-  const now = await written();
-  assert.equal(now.theme, "dark");
-  assert.deepEqual(now, mergedSettings({ theme: "dark" }, snapshot));
-  assert.ok(now.compaction);
+it("puts back a synced setting that Pi changed, and keeps the others", async () => {
+  await writeFile(
+    path(),
+    JSON.stringify({ ...(await settings()), defaultModel: "own", theme: "x" }),
+  );
+  const now = await settled(({ defaultModel }) => defaultModel === "faux-1");
+  assert.equal(now.defaultModel, "faux-1");
+  assert.equal(now.theme, "x");
+});
+
+it("syncs at its start", async () => {
+  await server.stop(context);
+  await writeFile(path(), '{"defaultModel":"own"}');
+  // eslint-disable-next-line require-atomic-updates -- the cases run one after another
+  server = await server.restart(context);
+  const now = await settled(({ defaultModel }) => defaultModel === "faux-1");
+  assert.equal(now.defaultModel, "faux-1");
+  assert.deepEqual(now.enabledModels, ["faux/faux-1"]);
+});
+
+it("reports no failure", () => {
+  assert.deepEqual(server.errors, []);
 });
