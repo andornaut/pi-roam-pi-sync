@@ -24,7 +24,7 @@ import {
   type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
-import { Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
   ids,
@@ -36,6 +36,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 
 import { PiSyncSettingsKind } from "../contract.ts";
+import { piSyncPlugin } from "../plugin.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SIBLINGS = ["pi-roam-model-filter", "pi-roam-context-autocompact"];
@@ -303,6 +304,42 @@ it("follows the configured Pi agent directory and watches its file", async () =>
     ({ defaultModel }) => defaultModel === "faux-1",
   );
   assert.equal(restored.defaultModel, "faux-1");
+});
+
+it("refuses a relative Pi agent directory and keeps the stored one", async () => {
+  const refused = { code: "andornaut.pi-sync.relative-agent-dir" };
+  await onThing(PiSyncSettingsKind, async (thing, ctx) => {
+    const ref = await ctx.get(PiSyncSettingsKind.contract, {
+      workspace: pi,
+      thing: thing as IdOf<typeof PiSyncSettingsKind>,
+    });
+    const edit = withTicks(ref, "edit")!;
+    assert.deepEqual(await edit.configure({ agentDir: " ~/agent " }, ctx), {
+      agentDir: "~/agent",
+    });
+    await assert.rejects(
+      edit.configure({ agentDir: "relative/agent" }, ctx),
+      refused,
+    );
+    assert.deepEqual(await edit.configure({}, ctx), { agentDir: "~/agent" });
+    await edit.configure({ agentDir: "" }, ctx);
+  });
+  await server.host.root(async (ctx) => {
+    await assert.rejects(
+      makeThing(
+        await ctx.get(Things, {}),
+        PiSyncSettingsKind,
+        {
+          workspace: pi,
+          name: "Relative",
+          input: { agentDir: "./agent" },
+          by: { kind: "plugin", plugin: piSyncPlugin.name },
+        },
+        ctx,
+      ),
+      refused,
+    );
+  }, context);
 });
 
 it("renames only the original Settings label at startup", async () => {

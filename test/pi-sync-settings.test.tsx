@@ -102,7 +102,8 @@ it("writes the edited directory on blur and trims its surrounding whitespace", a
   const agentDir = standInValue<string>("");
   const on = await opened(<Settings />, agentDir);
   await on.screen.findByText(
-    "Sync Pi Roam's model, filter and compaction settings to Pi's settings.json.",
+    "The Pi agent directory selects where Pi sync writes both settings.json (models, filters and compaction) " +
+      "and mcp.json (Pi-wide MCP servers).",
   );
   await waitFor(() => assert.equal(field()?.value, ""));
 

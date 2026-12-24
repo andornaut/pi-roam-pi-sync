@@ -19,6 +19,7 @@ import {
   thingServer,
 } from "@earendil-works/pi-roam/v1/server";
 
+import { checkedAgentDir } from "./agent-dir.ts";
 import { followed, watchFile } from "./changes.ts";
 import {
   PiSyncSettingsKind,
@@ -81,11 +82,13 @@ export default defineFacet((host) => {
       return {
         agentDir: () => self.derive([stored], ([now]) => now.agentDir),
         configure: async (change, ctx) => {
+          const agentDir =
+            change.agentDir === undefined
+              ? undefined
+              : checkedAgentDir(change.agentDir);
           let written = { ...DEFAULT_SETTINGS };
           await value.update((now) => {
-            written = {
-              agentDir: change.agentDir?.trim() ?? now.agentDir,
-            };
+            written = { agentDir: agentDir ?? now.agentDir };
             return written;
           }, ctx);
           return written;
@@ -95,7 +98,7 @@ export default defineFacet((host) => {
     making: async ({ input, thing }, ctx) => {
       await SettingsValue.start(
         thing,
-        { agentDir: input.agentDir?.trim() ?? "" },
+        { agentDir: checkedAgentDir(input.agentDir ?? "") },
         ctx,
       );
     },

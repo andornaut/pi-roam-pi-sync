@@ -7,11 +7,13 @@ export const messages = piSyncPlugin.messages({
     tickRead: "Read Pi sync",
     tickEdit: "Edit Pi sync",
     settingsNote:
-      "Sync Pi Roam's model, filter and compaction settings to Pi's settings.json.",
+      "The Pi agent directory selects where Pi sync writes both settings.json (models, filters and compaction) " +
+      "and mcp.json (Pi-wide MCP servers).",
     agentDirLabel: "Pi agent directory",
     agentDirHelp:
       "Overrides PI_CODING_AGENT_DIR; blank uses it, then ~/.pi/agent. " +
-      "Start Pi with pi --agent-dir <dir> to read this file. Use an absolute path or ~/",
+      "Start Pi with pi --agent-dir <dir> to read these files. Use an absolute path or ~/",
+    agentDirRelative: "Use an absolute path or one that starts with ~/",
     agentDirDefault: "PI_CODING_AGENT_DIR or ~/.pi/agent",
     agentDirPlaceholder: "~/.pi/agent",
   },
