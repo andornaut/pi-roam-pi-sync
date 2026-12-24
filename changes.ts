@@ -1,4 +1,4 @@
-// The changes that start another sync: of any value in Pi Roam that was read, and of Pi's settings file.
+// The changes that start another sync: of any value in Pi Roam that was read, and of Pi's files.
 
 import { watch } from "node:fs";
 import { basename, dirname } from "node:path";
@@ -6,28 +6,49 @@ import { basename, dirname } from "node:path";
 import {
   awaitWithContext,
   type Context,
+  type NativeWatchable,
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
 
 /** Reads a value now, and notes that a later change of it matters. */
-export type Follow = <T>(source: Watchable<T>, ctx: Context) => Promise<T>;
+export type Follow = <T>(
+  source: Watchable<T> | NativeWatchable<T>,
+  ctx: Context,
+) => Promise<T>;
 
 /** A `Follow`, and `changed`, which settles at the first change of anything it read. */
 export function followed(): {
   readonly changed: (ctx: Context) => Promise<void>;
+  readonly changedSinceStart: () => boolean;
+  readonly close: () => void;
   readonly follow: Follow;
+  readonly notify: () => void;
 } {
   const change = Promise.withResolvers<true>();
+  const watches: { stop: () => Promise<unknown> }[] = [];
+  let changed = false;
+  const notify = () => {
+    changed = true;
+    change.resolve(true);
+  };
   return {
     changed: async (ctx) => {
       await awaitWithContext(change.promise, ctx);
     },
+    changedSinceStart: () => changed,
+    close: () => {
+      for (const watch of watches.splice(0)) {
+        void watch.stop().catch(() => {});
+      }
+    },
+    notify,
     follow: async (source, ctx) => {
       const watching = await source.watch(ctx);
       const { value } = watching;
+      watches.push(watching);
       // A failure counts too: the next read says what is left.
-      watching.start(async () => change.resolve(true));
-      void watching.closed.then(() => change.resolve(true));
+      watching.start(async () => notify());
+      void watching.closed.then(notify);
       return value;
     },
   };

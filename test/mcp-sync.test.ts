@@ -1,0 +1,643 @@
+// End-to-end MCP sync on an isolated things host. Every server and file value below is synthetic.
+import assert from "node:assert/strict";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+import {
+  BACKGROUND_CONTEXT as context,
+  defineFacet,
+  type IdOf,
+  type Source,
+  type ThingId,
+  ThingsList,
+  withTicks,
+} from "@earendil-works/pi-roam/v1";
+import {
+  McpServerKind,
+  type McpTransport,
+  type McpTransportInput,
+} from "@earendil-works/pi-roam/v1/mcp";
+import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+  ids,
+  type KindServer,
+  kindServer,
+} from "@earendil-works/pi-roam/v1/testing";
+
+import { PiSyncSettingsKind, PiSyncSettingsValue } from "../contract.ts";
+import { McpOwnershipStore } from "../mcp-ownership.ts";
+import { serveMcpSync } from "../mcp-server.ts";
+import { piSyncPlugin } from "../plugin.ts";
+import {
+  cleanReport,
+  fixtureMcpFacet,
+  FixtureMcpStore,
+  type FixtureReport,
+  fixtureRuntime,
+  type FixtureValue,
+} from "./mcp-fixture.ts";
+
+/* eslint-disable no-await-in-loop -- test helpers poll until the event-driven sync settles. */
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const BY: Source = { kind: "plugin", plugin: ids.plugin("test.maker") };
+const TestSettingsValue = piSyncPlugin.thingValue(PiSyncSettingsKind, "value", {
+  version: 1,
+  schema: PiSyncSettingsValue,
+  empty: { agentDir: "" },
+});
+const mcpOnly = defineFacet((host) => {
+  serveMcpSync(host);
+  thingServer(host, PiSyncSettingsKind, {
+    values: [TestSettingsValue],
+    implement: ({ self, thing }) => {
+      const value = TestSettingsValue.at(self, thing);
+      const stored = value.value;
+      return {
+        agentDir: () => self.derive([stored], ([now]) => now.agentDir),
+        configure: async (change, ctx) => {
+          let written = { agentDir: "" };
+          await value.update((now) => {
+            written = { agentDir: change.agentDir?.trim() ?? now.agentDir };
+            return written;
+          }, ctx);
+          return written;
+        },
+      };
+    },
+    making: async ({ input, thing }, ctx) => {
+      await TestSettingsValue.start(
+        thing,
+        { agentDir: input.agentDir?.trim() ?? "" },
+        ctx,
+      );
+    },
+  });
+});
+
+let world: KindServer<typeof PiSyncSettingsKind>;
+let runtime: ReturnType<typeof fixtureRuntime>;
+let root: string;
+let destination: string;
+let previousAgentDir: string | undefined;
+let previousConsoleError: typeof console.error;
+let reports: string[] = [];
+const path = () => join(destination, "mcp.json");
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "pi-sync-mcp-"));
+  destination = join(root, "agent");
+  await mkdir(destination);
+  previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = destination;
+  reports = [];
+  previousConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    reports.push(args.map(String).join(" "));
+  };
+  runtime = fixtureRuntime();
+  world = await kindServer(
+    { name: "andornaut.pi-sync", root: ROOT, server: mcpOnly },
+    PiSyncSettingsKind,
+    context,
+    [runtime.facet, fixtureMcpFacet],
+  );
+});
+
+afterEach(async () => {
+  try {
+    await world?.close();
+  } finally {
+    console.error = previousConsoleError;
+  }
+  if (previousAgentDir === undefined) {
+    delete process.env.PI_CODING_AGENT_DIR;
+  } else {
+    process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+  }
+  await rm(root, { recursive: true, force: true });
+});
+
+async function make(
+  name: string,
+  transport: McpTransportInput,
+  source?: string,
+): Promise<IdOf<typeof McpServerKind>> {
+  return world.things.make(
+    {
+      kind: McpServerKind.name,
+      name,
+      workspace: world.pi,
+      input: { transport, ...(source === undefined ? {} : { source }) },
+      by: BY,
+    },
+    context,
+  ) as Promise<IdOf<typeof McpServerKind>>;
+}
+
+async function patch(
+  thing: ThingId,
+  change: Partial<FixtureValue>,
+): Promise<void> {
+  await world.host.root(async (ctx) => {
+    const store = await ctx.get(FixtureMcpStore, {});
+    const current = await store.values.get(thing, ctx);
+    assert.notEqual(current, undefined);
+    await store.set({ thing, value: { ...current!, ...change } }, ctx);
+  }, context);
+}
+
+async function remove(thing: ThingId): Promise<void> {
+  await world.things.remove({ thing, workspace: world.pi }, context);
+}
+
+type McpFile = {
+  mcpServers: Record<string, Record<string, unknown>>;
+};
+
+async function read(file = path()): Promise<McpFile> {
+  return JSON.parse(await readFile(file, "utf8")) as McpFile;
+}
+
+async function settled(
+  done: (now: McpFile | undefined) => boolean,
+  file = path(),
+): Promise<McpFile | undefined> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const now = await read(file).catch(() => undefined);
+    if (done(now) || Date.now() > deadline) {
+      return now;
+    }
+    await delay(50);
+  }
+}
+
+async function ownedNames(agentDir = destination): Promise<readonly string[]> {
+  return world.host.root(async (ctx) => {
+    const ownership = await ctx.get(McpOwnershipStore, {});
+    return ownership.names({ agentDir }, ctx);
+  }, context);
+}
+
+const stdio = (command: string): McpTransport => ({
+  kind: "stdio",
+  command,
+  args: [],
+});
+
+async function configureAgentDir(agentDir: string): Promise<void> {
+  await world.host.root(async (ctx) => {
+    const list = await ctx.get(ThingsList, {
+      workspace: world.pi,
+      kind: PiSyncSettingsKind.name,
+      from: "here",
+    });
+    const watching = await list.list.watch(ctx);
+    const row = watching.value.rows[0];
+    await watching.stop();
+    assert.notEqual(row, undefined);
+    const read = withTicks(
+      await ctx.get(PiSyncSettingsKind.contract, {
+        workspace: world.pi,
+        thing: row!.thing,
+      }),
+      "edit",
+    );
+    assert.notEqual(read, undefined);
+    await read!.configure({ agentDir }, ctx);
+  }, context);
+}
+
+function cleanReportForTest(
+  mode: "clean" | "pending" | "refused" | "unreadable" | "unchecked",
+): FixtureReport {
+  const report = cleanReport();
+  if (mode === "pending") {
+    return { ...report, pending: ["synthetic"] };
+  }
+  if (mode === "refused") {
+    return {
+      ...report,
+      entries: [
+        {
+          reporter: "pi.mcp:fixture",
+          at: "/mcpServers/synthetic",
+          status: "not-applied",
+          text: "synthetic",
+        },
+      ],
+    };
+  }
+  if (mode === "unreadable") {
+    return {
+      ...report,
+      layers: [
+        {
+          layer: "pi",
+          state: "unreadable",
+          looked: [],
+          sources: [],
+          leaves: [],
+        },
+      ],
+    };
+  }
+  return report;
+}
+
+it("adopts, updates and removes owned servers while preserving Pi-only data", async () => {
+  await writeFile(
+    path(),
+    JSON.stringify({
+      mcpServers: {
+        same: {
+          command: "synthetic-command",
+          args: [],
+          enabled: false,
+          timeout: 600,
+          auth: { mode: "synthetic" },
+        },
+        piOnly: { command: "pi-only-command", timeout: 600 },
+      },
+    }),
+    { mode: 0o600 },
+  );
+  const same = await make("same", stdio("synthetic-command"));
+  const adopted = await settled(
+    (now) => now?.mcpServers?.same?.enabled === true,
+  );
+  assert.equal(adopted?.mcpServers.same.timeout, 600);
+  assert.deepEqual(adopted?.mcpServers.same.auth, { mode: "synthetic" });
+  assert.equal(adopted?.mcpServers.piOnly.timeout, 600);
+  assert.deepEqual(reports, []);
+  assert.deepEqual(await ownedNames(), ["same"]);
+  assert.equal((await stat(path())).mode & 0o777, 0o600);
+
+  await patch(same, { transport: stdio("new-command") });
+  const updated = await settled(
+    (now) => now?.mcpServers?.same?.command === "new-command",
+  );
+  assert.equal(updated?.mcpServers.same.timeout, 600);
+  assert.equal(updated?.mcpServers.piOnly.command, "pi-only-command");
+
+  const temporary = await make("temporary", {
+    kind: "http",
+    url: "https://synthetic.invalid/mcp",
+  });
+  await settled((now) => now?.mcpServers?.temporary !== undefined);
+  await remove(temporary);
+  const removed = await settled(
+    (now) => now?.mcpServers?.temporary === undefined,
+  );
+  assert.equal(removed?.mcpServers.piOnly.command, "pi-only-command");
+
+  await remove(same);
+  const final = await settled((now) => now?.mcpServers?.same === undefined);
+  assert.equal(final?.mcpServers.piOnly.command, "pi-only-command");
+  assert.deepEqual(await ownedNames(), []);
+});
+
+async function reported(name: string): Promise<string> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const text = reports.join("\n");
+    if (text.includes(name) || Date.now() > deadline) {
+      return text;
+    }
+    await delay(50);
+  }
+}
+
+async function reportedFailure(): Promise<string> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const text = reports.join("\n");
+    if (reports.length > 0 || Date.now() > deadline) {
+      return text;
+    }
+    await delay(50);
+  }
+}
+
+it("leaves a first-run conflict and a removed Roam server alone", async () => {
+  const before = `${JSON.stringify(
+    {
+      mcpServers: {
+        same: { command: "old-command", args: [], timeout: 600 },
+        piOnly: { command: "pi-only-command" },
+      },
+    },
+    null,
+    2,
+  )}\n`;
+  await writeFile(path(), before);
+  const thing = await make("same", stdio("new-command"));
+  const report = await reported("same");
+  assert.equal(report.includes("new-command"), false);
+  assert.equal(report.includes("old-command"), false);
+  assert.equal(await readFile(path(), "utf8"), before);
+  assert.deepEqual(await ownedNames(), []);
+
+  await remove(thing);
+  await delay(400);
+  assert.equal(await readFile(path(), "utf8"), before);
+});
+
+it("skips new sign-in-dependent servers with a value-free report and adopts an existing Pi entry", async () => {
+  await make(
+    "needs-sign-in",
+    { kind: "http", url: "https://synthetic.invalid/mcp" },
+    "synthetic-source",
+  );
+  const report = await reported("needs-sign-in");
+  assert.equal(report.includes("synthetic-source"), false);
+  assert.equal(report.includes("synthetic.invalid"), false);
+  await assert.rejects(stat(path()), { code: "ENOENT" });
+
+  await writeFile(
+    path(),
+    JSON.stringify({
+      mcpServers: {
+        existing: {
+          url: "https://synthetic.invalid/mcp",
+          timeout: 600,
+          auth: { mode: "synthetic" },
+        },
+      },
+    }),
+  );
+  await make(
+    "existing",
+    { kind: "http", url: "https://synthetic.invalid/mcp" },
+    "synthetic-source",
+  );
+  const adopted = await settled(
+    (now) => now?.mcpServers?.existing?.enabled === true,
+  );
+  assert.equal(adopted?.mcpServers.existing.timeout, 600);
+  assert.deepEqual(adopted?.mcpServers.existing.auth, { mode: "synthetic" });
+  assert.deepEqual(await ownedNames(), ["existing"]);
+});
+
+for (const mode of [
+  "pending",
+  "refused",
+  "unreadable",
+  "unchecked",
+  "stale",
+] as const) {
+  it(`writes nothing for a ${mode} config snapshot, then follows recovery`, async () => {
+    if (mode === "stale") {
+      runtime.setCurrent(false);
+    } else {
+      const report = cleanReportForTest(mode);
+      runtime.setCheck({
+        files: [report],
+        checked: mode !== "unchecked",
+      });
+    }
+    await make("synthetic", stdio("synthetic-command"));
+    await delay(400);
+    await assert.rejects(stat(path()), { code: "ENOENT" });
+    assert.equal(reports.length, 0);
+
+    if (mode === "stale") {
+      runtime.setCurrent(true);
+    } else {
+      runtime.setCheck({ files: [cleanReportForTest("clean")], checked: true });
+    }
+    const written = await settled(
+      (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+    );
+    assert.equal(written?.mcpServers.synthetic.enabled, true);
+  });
+}
+
+it("keeps a malformed destination unchanged and recovers when Pi fixes it", async () => {
+  await writeFile(path(), "{not-json");
+  await make("synthetic", stdio("synthetic-command"));
+  const report = await reportedFailure();
+  assert.equal(report.includes("not-json"), false);
+  assert.equal(report.includes("synthetic-command"), false);
+  assert.equal(await readFile(path(), "utf8"), "{not-json");
+
+  await writeFile(
+    path(),
+    JSON.stringify({ mcpServers: { piOnly: { command: "pi-only-command" } } }),
+  );
+  const recovered = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  assert.equal(recovered?.mcpServers.piOnly.command, "pi-only-command");
+});
+
+it("does not delete or overwrite while a source transport is incomplete", async () => {
+  const thing = await make("synthetic", stdio("synthetic-command"));
+  await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  await patch(thing, { transport: null });
+  await delay(350);
+  await writeFile(
+    path(),
+    JSON.stringify({
+      mcpServers: {
+        synthetic: {
+          command: "pi-edit",
+          args: [],
+          enabled: true,
+          timeout: 600,
+        },
+      },
+    }),
+  );
+  await delay(350);
+  assert.equal((await read()).mcpServers.synthetic.command, "pi-edit");
+
+  await patch(thing, { transport: stdio("synthetic-command") });
+  const restored = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  assert.equal(restored?.mcpServers.synthetic.timeout, 600);
+});
+
+it("follows an external Pi edit and restores only the Roam-owned transport", async () => {
+  await make("synthetic", stdio("synthetic-command"));
+  await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  await writeFile(
+    path(),
+    JSON.stringify({
+      mcpServers: {
+        synthetic: {
+          command: "pi-edit",
+          args: [],
+          enabled: true,
+          timeout: 600,
+          auth: { mode: "synthetic" },
+        },
+      },
+    }),
+  );
+  const restored = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  assert.equal(restored?.mcpServers.synthetic.timeout, 600);
+  assert.deepEqual(restored?.mcpServers.synthetic.auth, { mode: "synthetic" });
+});
+
+it("keeps ownership across a facet reload", async () => {
+  const thing = await make("synthetic", stdio("synthetic-command"));
+  await make("remaining", stdio("remaining-command"));
+  await settled(
+    (now) =>
+      now?.mcpServers?.synthetic?.command === "synthetic-command" &&
+      now?.mcpServers?.remaining?.command === "remaining-command",
+  );
+  assert.deepEqual(await ownedNames(), ["remaining", "synthetic"]);
+
+  await world.reload();
+  await remove(thing);
+  const removed = await settled(
+    (now) => now?.mcpServers?.synthetic === undefined,
+  );
+  assert.equal(removed?.mcpServers.remaining.command, "remaining-command");
+  assert.deepEqual(await ownedNames(), ["remaining"]);
+});
+
+it("does not erase owned entries from an unconfirmed empty source", async () => {
+  await writeFile(
+    path(),
+    JSON.stringify({
+      mcpServers: { ghost: { command: "ghost-command", args: [] } },
+    }),
+  );
+  await world.host.root(async (ctx) => {
+    const ownership = await ctx.get(McpOwnershipStore, {});
+    await ownership.replace({ agentDir: destination, names: ["ghost"] }, ctx);
+  }, context);
+  await delay(400);
+  assert.equal((await read()).mcpServers.ghost.command, "ghost-command");
+  assert.deepEqual(await ownedNames(), ["ghost"]);
+});
+
+it("recovers through a retained attachment after an attach failure", async () => {
+  const thing = await make("synthetic", stdio("synthetic-command"));
+  await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  runtime.setAttach(false);
+  await patch(thing, { transport: stdio("new-command") });
+  await delay(400);
+  assert.equal(
+    (await read()).mcpServers.synthetic.command,
+    "synthetic-command",
+  );
+
+  runtime.setAttach(true);
+  const recovered = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "new-command",
+  );
+  assert.equal(recovered?.mcpServers.synthetic.command, "new-command");
+});
+
+it("follows a valid alias and refuses an invalid destination name", async () => {
+  const thing = await make("friendly name", stdio("synthetic-command"));
+  await delay(400);
+  await assert.rejects(stat(path()), { code: "ENOENT" });
+
+  await patch(thing, { alias: "friendly-name" });
+  const written = await settled(
+    (now) =>
+      now?.mcpServers?.["friendly-name"]?.command === "synthetic-command",
+  );
+  assert.equal(written?.mcpServers["friendly-name"].enabled, true);
+});
+
+it("does not apply ownership from another agent directory", async () => {
+  await make("shared", stdio("roam-command"));
+  await settled((now) => now?.mcpServers?.shared?.command === "roam-command");
+  const other = join(root, "other-agent");
+  await mkdir(other);
+  const otherPath = join(other, "mcp.json");
+  await writeFile(
+    otherPath,
+    JSON.stringify({
+      mcpServers: {
+        shared: { command: "pi-only-command", args: [], timeout: 600 },
+        piOnly: { command: "pi-only-command" },
+      },
+    }),
+  );
+  await configureAgentDir(other);
+  await delay(400);
+  const conflict = await read(otherPath);
+  assert.equal(conflict.mcpServers.shared.command, "pi-only-command");
+  assert.equal(conflict.mcpServers.shared.timeout, 600);
+  assert.deepEqual(await ownedNames(other), []);
+  assert.equal((await read()).mcpServers.shared.command, "roam-command");
+
+  await writeFile(
+    otherPath,
+    JSON.stringify({
+      mcpServers: {
+        shared: {
+          command: "roam-command",
+          args: [],
+          enabled: false,
+          timeout: 600,
+        },
+      },
+    }),
+  );
+  const adopted = await settled(
+    (now) => now?.mcpServers?.shared?.enabled === true,
+    otherPath,
+  );
+  assert.equal(adopted?.mcpServers.shared.timeout, 600);
+  assert.deepEqual(await ownedNames(other), ["shared"]);
+  assert.deepEqual(await ownedNames(destination), ["shared"]);
+});
+
+it("follows a configured agent-directory change and watches the new file", async () => {
+  const thing = await make("synthetic", stdio("synthetic-command"));
+  await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  const other = join(root, "other-agent");
+  await mkdir(other);
+  const otherPath = join(other, "mcp.json");
+  await configureAgentDir(other);
+  const switched = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+    otherPath,
+  );
+  assert.equal(switched?.mcpServers.synthetic.enabled, true);
+  assert.equal(
+    (await read()).mcpServers.synthetic.command,
+    "synthetic-command",
+  );
+
+  await patch(thing, { transport: stdio("new-command") });
+  const updated = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "new-command",
+    otherPath,
+  );
+  assert.equal(updated?.mcpServers.synthetic.command, "new-command");
+  assert.equal(
+    (await read()).mcpServers.synthetic.command,
+    "synthetic-command",
+  );
+});

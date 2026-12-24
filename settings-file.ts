@@ -21,18 +21,29 @@ const LOCK_STALE_MS = 10_000;
 const hasCode = (error: unknown, code: string) =>
   error instanceof Error && "code" in error && error.code === code;
 
-/** Pi's settings file: a configured agent directory, then `PI_CODING_AGENT_DIR`, else `~/.pi/agent`. */
-export function settingsPath(
+/** Pi's agent directory: a configured directory, then `PI_CODING_AGENT_DIR`, else `~/.pi/agent`. */
+export function agentDirectory(
   env: NodeJS.ProcessEnv = process.env,
   agentDir?: string,
 ): string {
   const configured = agentDir?.trim();
   const folder =
     configured || env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
-  return join(expandTilde(folder), "settings.json");
+  return expandTilde(folder);
 }
 
-async function takeLock(lock: string, triesLeft = LOCK_TRIES): Promise<void> {
+/** Pi's settings file in its agent directory. */
+export function settingsPath(
+  env: NodeJS.ProcessEnv = process.env,
+  agentDir?: string,
+): string {
+  return join(agentDirectory(env, agentDir), "settings.json");
+}
+
+export async function takeLock(
+  lock: string,
+  triesLeft = LOCK_TRIES,
+): Promise<void> {
   try {
     await mkdir(lock);
     return;

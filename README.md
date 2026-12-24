@@ -3,32 +3,35 @@
 [![Test](https://github.com/andornaut/pi-roam-pi-sync/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/andornaut/pi-roam-pi-sync/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/license/MIT)
 
-Mirror Pi Roam's settings into the `pi` CLI, so both start with the same model, offer the same models and compact at the same point. The sync is one way, from Pi Roam to Pi.
+Mirror Pi Roam's settings and Pi-wide MCP server things into the `pi` CLI, so both start with the same model, offer the same models, compact at the same point and use the same synced MCP servers. The sync is one way, from Pi Roam to Pi.
 
 ## Features
 
-The plugin syncs on events, with no timer, and changes Pi's `settings.json` only when it differs:
+The plugin syncs on events, with no polling timer, and changes Pi's files only when they differ:
 
 - **Pi Roam starts**, or the plugin is installed or reloaded.
-- **A synced setting or the model catalog changes in Pi Roam.**
-- **Pi's `settings.json` changes**, so a value changed in Pi is put back.
+- **A synced setting, the model catalog, an MCP thing or its runtime config changes in Pi Roam.**
+- **Pi's `settings.json` or `mcp.json` changes**, so a synced value changed in Pi is put back.
 
-Starting `pi` needs no sync of its own: while Pi Roam runs, the file is already current when `pi` reads it. A change made while Pi Roam is stopped is corrected when it next starts. Only a failed sync is retried on a timer, after a minute.
+Starting `pi` needs no sync of its own: while Pi Roam runs, the files are already current when `pi` reads them. A change made while Pi Roam is stopped is corrected when it next starts. Only a failed settings sync is retried on a timer, after a minute; MCP sync waits for the next relevant event.
 
 | Pi setting                                                | Source in Pi Roam                                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `defaultProvider`, `defaultModel`, `defaultThinkingLevel` | Installation-wide session defaults                                                         |
 | `enabledModels`                                           | The models that [Model filter](https://github.com/andornaut/pi-roam-model-filter) shows    |
 | `compaction.modelOverrides`                               | [Context autocompact](https://github.com/andornaut/pi-roam-context-autocompact) thresholds |
+| `mcp.json` `mcpServers`                                   | Enabled Pi-wide `pi.mcp.server` things, including kept This Pi/admin file entries          |
 
 - Pi Roam wins: a change of these settings in Pi is put back at once. Every other setting is kept.
+- MCP entries are adopted on first run only when both name and transport match. Later removals delete only entries the sync owns; Pi-only servers and fields, including timeouts and auth fields, are preserved.
+- MCP writes are atomic and preserve the file mode (`0600` for a new file). A new sign-in-dependent server is skipped with a value-free report rather than exporting Pi Roam's credentials.
 - Without the model filter or compaction plugin, its setting in Pi is left as it is. An empty filtered list is not written, because Pi reads it as every model.
 - Pi compacts only while blocking, so it starts at Pi Roam's **background** target: `reserveTokens` is the context window minus that target.
 - A running `pi` session keeps the settings it started with.
 
 ## Requirements
 
-- Pi Roam `^1.11.0`
+- Pi Roam `^1.11.0`, including its `pi.mcp` plugin
 - The `pi` CLI on the same machine and account
 - Node.js `26.15.1` or later for development
 
@@ -42,19 +45,29 @@ pi-roam plugin install git:github.com/andornaut/pi-roam-pi-sync
 
 Restart Pi Roam if the Plugins page requests it. A foreground server started with `pi-roam server` must be restarted by its operator.
 
-To stop the sync, turn the plugin off or uninstall it. The last written values stay in Pi's `settings.json`.
+To stop the sync, turn the plugin off or uninstall it. The last written values stay in Pi's `settings.json` and `mcp.json`.
 
 ## Configuration
 
-Open **Installation Settings** and find **Pi sync**, or open the seeded thing's **Settings** face. **Pi agent directory** chooses where Pi sync writes Pi Roam's model, filter and compaction settings to Pi's `settings.json`.
+Open **Installation Settings** and find **Pi sync**, or open the seeded thing's **Settings** face. **Pi agent directory** chooses where Pi sync writes Pi Roam's model, filter and compaction settings to Pi's `settings.json`, and its Pi-wide MCP servers to Pi's `mcp.json`.
 
 A nonblank directory overrides `PI_CODING_AGENT_DIR`; blank uses that variable, then `~/.pi/agent`. The setting does not reconfigure a running `pi`. Start Pi with `pi --agent-dir <dir>` (or set `PI_CODING_AGENT_DIR`) so it reads the same file. Use an absolute path or a leading `~/` so Pi and Pi Roam cannot resolve a relative path against different working directories.
 
-If the file is missing, nothing is written; start `pi` once to create it. If its folder is missing when Pi Roam starts, restart Pi Roam afterwards.
+For `settings.json`, if the file is missing, nothing is written; start `pi` once to create it. A missing `mcp.json` is created only when there is a complete server snapshot to write, with mode `0600`; its folder must already exist. An unconfirmed empty source snapshot never creates, overwrites or deletes an MCP file.
 
 ## Privacy and safety
 
-The plugin reads the session defaults, the model catalog, the model filters, the compaction thresholds and its configured agent directory. It reads no credentials or message content and makes no network requests of its own. In Pi it reads and writes only `settings.json` in the selected agent directory, under the lock that Pi itself takes; credentials, MCP servers, instruction files and sessions are not touched.
+The plugin reads the session defaults, the model catalog, the model filters, the compaction thresholds, its configured agent directory, and the public names, aliases, transports and sign-in state of Pi-wide MCP things. It does not read `auth.json`, `mcp-auth.json` or Pi Roam's credential stores, read message content, or make network requests of its own. Transport values stay in memory and are never included in reports or errors; reports use fixed reasons and server names only.
+
+In Pi it reads and writes only `settings.json` and `mcp.json` in the selected agent directory, under the lock that Pi itself takes. MCP changes are re-read under that lock and written through a same-directory temporary file and rename, preserving the existing mode. Instruction files, sessions and auth files are not touched. Pi-only MCP servers and fields are retained opaquely, and Pi Roam-held credentials are not exported. Durable ownership records contain only a non-secret revision, agent-directory keys and server names, never entry values; ownership in one directory never authorizes deletion in another.
+
+## Limitations
+
+- Option A syncs Pi-wide `pi.mcp.server` things, including enabled This Pi/admin file entries kept as things. It does **not** sync other machine or project worker-file-only servers, or claim to reproduce a worker's complete effective MCP configuration.
+- Pi Roam's MCP thing has no configurable timeout. Pi-only `timeout`, `protocol`, header, environment and auth fields are preserved, not imported from Pi Roam.
+- A first-run name/transport conflict is left unchanged and reported. Ownership is tracked separately for each agent directory. An initial or otherwise unconfirmed empty source list is not a deletion signal; a complete empty list after a confirmed nonempty, owned snapshot can retire the last sync-owned entry.
+- A newly discovered sign-in-dependent server is skipped. An exact existing Pi entry can be adopted without reading its auth files, preserving its Pi-side fields.
+- A running `pi` session keeps the settings and connections it started with; restart it to pick up changes.
 
 ## Developing
 

@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, it } from "node:test";
+
+import { changeMcpFile, McpFileError, mcpPath } from "../mcp-file.ts";
+
+const folders: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    folders
+      .splice(0)
+      .map((folder) => rm(folder, { recursive: true, force: true })),
+  );
+});
+
+async function folder(): Promise<string> {
+  const made = await mkdtemp(join(tmpdir(), "pi-sync-mcp-file-"));
+  folders.push(made);
+  return made;
+}
+
+it("uses the selected agent directory and leaves a missing file missing on a no-op", async () => {
+  const root = await folder();
+  const path = mcpPath({}, join(root, "agent"));
+  assert.equal(path, join(root, "agent", "mcp.json"));
+  await mkdir(join(root, "agent"));
+  const result = await changeMcpFile(path, () => ({
+    text: undefined,
+    value: "unchanged",
+  }));
+  assert.deepEqual(result, { written: false, value: "unchanged" });
+  await assert.rejects(stat(path), { code: "ENOENT" });
+});
+
+it("writes a new file atomically with mode 0600", async () => {
+  const root = await folder();
+  const path = join(root, "mcp.json");
+  const result = await changeMcpFile(path, () => ({
+    text: '{"mcpServers":{}}\n',
+    value: "written",
+  }));
+  assert.deepEqual(result, { written: true, value: "written" });
+  assert.equal(await readFile(path, "utf8"), '{"mcpServers":{}}\n');
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  assert.deepEqual(
+    (await readdir(root)).filter((name) => name.includes(".tmp")),
+    [],
+  );
+});
+
+it("preserves an existing file mode and does not rewrite an unchanged value", async () => {
+  const root = await folder();
+  const path = join(root, "mcp.json");
+  await writeFile(path, '{"mcpServers":{}}\n', { mode: 0o666 });
+  await chmod(path, 0o666);
+  const before = await stat(path);
+  const result = await changeMcpFile(path, () => ({
+    text: undefined,
+    value: "unchanged",
+  }));
+  assert.equal(result?.written, false);
+  assert.equal((await stat(path)).ino, before.ino);
+  assert.equal((await stat(path)).mode & 0o777, 0o666);
+
+  await changeMcpFile(path, () => ({
+    text: '{"mcpServers":{"synthetic":{"command":"synthetic-command"}}}\n',
+    value: "written",
+  }));
+  assert.equal((await stat(path)).mode & 0o777, 0o666);
+});
+
+it("re-reads after waiting for Pi's lock", async () => {
+  const root = await folder();
+  const path = join(root, "mcp.json");
+  await writeFile(path, '{"mcpServers":{}}\n');
+  await mkdir(`${path}.lock`);
+  let seen = "";
+  const pending = changeMcpFile(path, (text) => {
+    seen = text ?? "";
+    return { text: undefined, value: "read" };
+  });
+  await new Promise((resolve) => {
+    setTimeout(resolve, 60);
+  });
+  await writeFile(path, '{"mcpServers":{"synthetic":{}}}\n');
+  await rm(`${path}.lock`, { recursive: true, force: true });
+  assert.deepEqual(await pending, { written: false, value: "read" });
+  assert.equal(seen, '{"mcpServers":{"synthetic":{}}}\n');
+});
+
+it("reports file failures without retaining file text", async () => {
+  const root = await folder();
+  const path = join(root, "directory");
+  await mkdir(path);
+  await assert.rejects(
+    changeMcpFile(path, () => ({ text: undefined, value: "unreachable" })),
+    (error: unknown) =>
+      error instanceof McpFileError &&
+      error.operation === "read" &&
+      error.message === "MCP file read failed" &&
+      !error.message.includes("synthetic"),
+  );
+});

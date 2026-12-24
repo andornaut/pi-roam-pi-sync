@@ -1,7 +1,7 @@
 {
   "name": "@andornaut/pi-roam-pi-sync",
   "version": "0.1.0",
-  "description": "Mirror Pi Roam's default model, filtered model list and compaction limits into the pi CLI's settings.",
+  "description": "Mirror Pi Roam's model, filter, compaction and Pi-wide MCP server settings into the pi CLI.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -12,6 +12,7 @@
   },
   "homepage": "https://github.com/andornaut/pi-roam-pi-sync#readme",
   "keywords": [
+    "mcp",
     "pi-roam",
     "plugin",
     "settings",

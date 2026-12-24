@@ -59,7 +59,11 @@ async function onlyRow(
   return rows.length === 1 ? rows[0] : undefined;
 }
 
-async function readAgentDir(pi: WorkspaceId, follow: Follow, ctx: ServerCtx) {
+export async function readAgentDir(
+  pi: WorkspaceId,
+  follow: Follow,
+  ctx: ServerCtx,
+) {
   const row = await onlyRow(PiSyncSettingsKind, pi, follow, ctx);
   const thing = row === undefined ? undefined : idOf(PiSyncSettingsKind, row);
   if (thing === undefined) {

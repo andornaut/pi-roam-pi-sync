@@ -25,6 +25,7 @@ import {
   PiSyncSettingsValue,
   SETTINGS_NAME,
 } from "./contract.ts";
+import { serveMcpSync } from "./mcp-server.ts";
 import { piSyncPlugin } from "./plugin.ts";
 import { type RoamSnapshot, updatedText } from "./settings.ts";
 import { changeSettings, settingsPath } from "./settings-file.ts";
@@ -71,6 +72,7 @@ async function renameSettingsThing(ctx: ServerCtx): Promise<boolean> {
 }
 
 export default defineFacet((host) => {
+  serveMcpSync(host);
   thingServer(host, PiSyncSettingsKind, {
     values: [SettingsValue],
     implement: ({ self, thing }) => {
