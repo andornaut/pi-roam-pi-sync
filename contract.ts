@@ -12,6 +12,9 @@ import {
 import { messages } from "./messages.ts";
 import { piSyncPlugin } from "./plugin.ts";
 
+/** The Settings thing's display name in Installation Settings. */
+export const SETTINGS_NAME = "Pi sync";
+
 /** The Pi agent directory, or empty to use PI_CODING_AGENT_DIR and then ~/.pi/agent. */
 export const AgentDir = str({ max: 4096 });
 
@@ -43,5 +46,5 @@ export const PiSyncSettingsKind = piSyncPlugin.thing("settings", {
     },
   },
   input: obj({ agentDir: opt(AgentDir) }),
-  seed: { name: "Pi sync settings", input: {} },
+  seed: { name: SETTINGS_NAME, input: {} },
 });

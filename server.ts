@@ -4,19 +4,27 @@
 import {
   type Context,
   contribute,
+  type Ctx,
   defineFacet,
+  type PiRoamPrincipal,
   reportError,
   sleep,
+  ThingsList,
 } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import {
   ServerRuntime,
   thingAs,
+  Things,
   thingServer,
 } from "@earendil-works/pi-roam/v1/server";
 
 import { followed, watchFile } from "./changes.ts";
-import { PiSyncSettingsKind, PiSyncSettingsValue } from "./contract.ts";
+import {
+  PiSyncSettingsKind,
+  PiSyncSettingsValue,
+  SETTINGS_NAME,
+} from "./contract.ts";
 import { piSyncPlugin } from "./plugin.ts";
 import { type RoamSnapshot, updatedText } from "./settings.ts";
 import { changeSettings, settingsPath } from "./settings-file.ts";
@@ -26,6 +34,9 @@ import { readSnapshot } from "./snapshot.ts";
 const SETTLE_MS = 250;
 /** The wait after a failed read, which may have followed nothing that could start the next one. */
 const RETRY_MS = 60_000;
+const PREVIOUS_SETTINGS_NAME = "Pi sync settings";
+
+type ServerCtx = Ctx<PiRoamPrincipal>;
 
 const DEFAULT_SETTINGS: PiSyncSettingsValue = { agentDir: "" };
 const SettingsValue = piSyncPlugin.thingValue(PiSyncSettingsKind, "value", {
@@ -33,6 +44,31 @@ const SettingsValue = piSyncPlugin.thingValue(PiSyncSettingsKind, "value", {
   schema: PiSyncSettingsValue,
   empty: DEFAULT_SETTINGS,
 });
+
+/**
+ * Rename only the original seeded label, preserving any customized name.
+ * False retries when no singleton is visible.
+ */
+async function renameSettingsThing(ctx: ServerCtx): Promise<boolean> {
+  const things = await ctx.get(Things, {});
+  const pi = await things.pi({}, ctx);
+  const list = await ctx.get(ThingsList, {
+    workspace: pi,
+    kind: PiSyncSettingsKind.name,
+    from: "here",
+  });
+  const watching = await list.list.watch(ctx);
+  const { rows } = watching.value;
+  await watching.stop();
+  const row = rows.length === 1 ? rows[0] : undefined;
+  if (row === undefined) {
+    return false;
+  }
+  if (row.name === PREVIOUS_SETTINGS_NAME) {
+    await things.rename({ thing: row.thing, name: SETTINGS_NAME }, ctx);
+  }
+  return true;
+}
 
 export default defineFacet((host) => {
   thingServer(host, PiSyncSettingsKind, {
@@ -66,6 +102,7 @@ export default defineFacet((host) => {
   contribute(host, piSyncPlugin.id("sync"), (self) => {
     const runtime = self.registry(ServerRuntime);
     const asProvider = thingAs(self, ModelProvider);
+    let nameChecked = false;
     let latest: RoamSnapshot | undefined;
     let watchedPath: string | undefined;
     let stopWatching: AbortController | undefined;
@@ -122,6 +159,10 @@ export default defineFacet((host) => {
     const round = async (ctx: Context) => {
       try {
         await runtime.value.host.root(async (server) => {
+          if (!nameChecked) {
+            // eslint-disable-next-line require-atomic-updates -- only this onLive loop checks and sets nameChecked
+            nameChecked = await renameSettingsThing(server);
+          }
           const { changed, follow } = followed();
           const current = await readSnapshot({ asProvider, follow }, server);
           latest = current;

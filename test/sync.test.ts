@@ -130,6 +130,33 @@ async function onThing(
   }, context);
 }
 
+async function restart() {
+  await server.stop(context);
+  // eslint-disable-next-line require-atomic-updates -- the cases run one after another
+  server = await server.restart(context);
+}
+
+async function renameSettings(name: string) {
+  await onThing(PiSyncSettingsKind, async (thing, ctx) => {
+    const things = await ctx.get(Things, {});
+    await things.rename({ thing, name }, ctx);
+  });
+}
+
+async function settingsName(): Promise<string | undefined> {
+  return server.host.root(async (ctx) => {
+    const list = await ctx.get(ThingsList, {
+      workspace: pi,
+      kind: PiSyncSettingsKind.name,
+      from: "here",
+    });
+    const watch = await list.list.watch(ctx);
+    const name = watch.value.rows[0]?.name;
+    await watch.stop();
+    return name;
+  }, context);
+}
+
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "pi-sync-"));
   await writeFile(path(), '{"theme":"dark"}');
@@ -276,6 +303,20 @@ it("follows the configured Pi agent directory and watches its file", async () =>
     ({ defaultModel }) => defaultModel === "faux-1",
   );
   assert.equal(restored.defaultModel, "faux-1");
+});
+
+it("renames only the original Settings label at startup", async () => {
+  await renameSettings("Pi sync settings");
+  await restart();
+  await writeFile(path(), '{"defaultModel":"own"}');
+  await settled(({ defaultModel }) => defaultModel === "faux-1");
+  assert.equal(await settingsName(), "Pi sync");
+
+  await renameSettings("Custom name");
+  await restart();
+  await writeFile(path(), '{"defaultModel":"own"}');
+  await settled(({ defaultModel }) => defaultModel === "faux-1");
+  assert.equal(await settingsName(), "Custom name");
 });
 
 it("reports no failure", () => {

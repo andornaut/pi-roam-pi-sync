@@ -46,9 +46,9 @@ To stop the sync, turn the plugin off or uninstall it. The last written values s
 
 ## Configuration
 
-Open **Installation Settings** and find **Pi sync settings**, or open the seeded thing's **Settings** face, to edit **Pi agent directory**. Leave it blank to use `PI_CODING_AGENT_DIR`, or `~/.pi/agent` when that is unset. A nonblank value takes precedence over the environment variable. The mirrored model, filter and compaction values still come from session defaults, **Model filters** and **Context autocompact**.
+Open **Installation Settings** and find **Pi sync**, or open the seeded thing's **Settings** face. **Pi agent directory** chooses where Pi sync writes Pi Roam's model, filter and compaction settings to Pi's `settings.json`.
 
-The setting chooses where Pi sync writes `settings.json`; it does not reconfigure a running `pi`. Start Pi with `pi --agent-dir <dir>` (or set `PI_CODING_AGENT_DIR`) so it reads the same directory. Use an absolute path or a leading `~/` so Pi and Pi Roam cannot resolve a relative path against different working directories.
+A nonblank directory overrides `PI_CODING_AGENT_DIR`; blank uses that variable, then `~/.pi/agent`. The setting does not reconfigure a running `pi`. Start Pi with `pi --agent-dir <dir>` (or set `PI_CODING_AGENT_DIR`) so it reads the same file. Use an absolute path or a leading `~/` so Pi and Pi Roam cannot resolve a relative path against different working directories.
 
 If the file is missing, nothing is written; start `pi` once to create it. If its folder is missing when Pi Roam starts, restart Pi Roam afterwards.
 

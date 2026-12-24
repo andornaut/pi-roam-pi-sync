@@ -4,16 +4,14 @@ import { piSyncPlugin } from "./plugin.ts";
 export const messages = piSyncPlugin.messages({
   en: {
     kindTitle: "Pi sync",
-    tickRead: "Read Pi sync settings",
-    tickEdit: "Edit Pi sync settings",
+    tickRead: "Read Pi sync",
+    tickEdit: "Edit Pi sync",
     settingsNote:
-      "Choose the Pi agent directory whose settings.json this plugin mirrors. " +
-      "The model, filter and compaction values still come from their own Pi Roam settings.",
+      "Sync Pi Roam's model, filter and compaction settings to Pi's settings.json.",
     agentDirLabel: "Pi agent directory",
     agentDirHelp:
-      "Leave blank to use PI_CODING_AGENT_DIR, or ~/.pi/agent when it is unset. " +
-      "A nonblank value takes precedence. Use an absolute path or a leading ~/ so both processes resolve it alike. " +
-      "Start Pi with pi --agent-dir <dir> so it reads the same directory.",
+      "Overrides PI_CODING_AGENT_DIR; blank uses it, then ~/.pi/agent. " +
+      "Start Pi with pi --agent-dir <dir> to read this file. Use an absolute path or ~/",
     agentDirDefault: "PI_CODING_AGENT_DIR or ~/.pi/agent",
     agentDirPlaceholder: "~/.pi/agent",
   },

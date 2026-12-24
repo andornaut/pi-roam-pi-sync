@@ -53,7 +53,7 @@ async function opened(
           {
             thing: settings,
             kind: PiSyncSettingsKind.name,
-            name: "Pi sync settings",
+            name: "Pi sync",
             ticks,
           },
         ],
@@ -101,6 +101,9 @@ const configures = (on: PageStandIns) =>
 it("writes the edited directory on blur and trims its surrounding whitespace", async () => {
   const agentDir = standInValue<string>("");
   const on = await opened(<Settings />, agentDir);
+  await on.screen.findByText(
+    "Sync Pi Roam's model, filter and compaction settings to Pi's settings.json.",
+  );
   await waitFor(() => assert.equal(field()?.value, ""));
 
   await on.user.type(field()!, "  /tmp/pi-agent  ");
@@ -166,6 +169,7 @@ it("registers the Settings part for the Installation Settings plugin to discover
   )?.[1] as readonly { kind: string; settings?: unknown }[] | undefined;
   assert.equal(pages?.length, 1);
   assert.equal(pages?.[0]?.kind, PiSyncSettingsKind.name);
+  assert.equal(PiSyncSettingsKind.info.seed?.name, "Pi sync");
   assert.notEqual(pages?.[0]?.settings, undefined);
   assert.equal(
     contributions.some(([registry]) => registry === PreferenceSections),
