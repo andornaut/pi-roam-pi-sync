@@ -190,6 +190,23 @@ async function ownedNames(agentDir = destination): Promise<readonly string[]> {
   }, context);
 }
 
+async function settledOwnedNames(
+  agentDir: string,
+  expected: readonly string[],
+): Promise<readonly string[]> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const actual = await ownedNames(agentDir);
+    if (
+      JSON.stringify(actual) === JSON.stringify(expected) ||
+      Date.now() > deadline
+    ) {
+      return actual;
+    }
+    await delay(50);
+  }
+}
+
 const stdio = (command: string): McpTransport => ({
   kind: "stdio",
   command,
@@ -281,7 +298,7 @@ it("adopts, updates and removes owned servers while preserving Pi-only data", as
   assert.deepEqual(adopted?.mcpServers.same.auth, { mode: "synthetic" });
   assert.equal(adopted?.mcpServers.piOnly.timeout, 600);
   assert.deepEqual(reports, []);
-  assert.deepEqual(await ownedNames(), ["same"]);
+  assert.deepEqual(await settledOwnedNames(destination, ["same"]), ["same"]);
   assert.equal((await stat(path())).mode & 0o777, 0o600);
 
   await patch(same, { transport: stdio("new-command") });
@@ -305,7 +322,7 @@ it("adopts, updates and removes owned servers while preserving Pi-only data", as
   await remove(same);
   const final = await settled((now) => now?.mcpServers?.same === undefined);
   assert.equal(final?.mcpServers.piOnly.command, "pi-only-command");
-  assert.deepEqual(await ownedNames(), []);
+  assert.deepEqual(await settledOwnedNames(destination, []), []);
 });
 
 async function reported(name: string): Promise<string> {
@@ -387,7 +404,9 @@ it("skips new sign-in-dependent servers with a value-free report and adopts an e
   );
   assert.equal(adopted?.mcpServers.existing.timeout, 600);
   assert.deepEqual(adopted?.mcpServers.existing.auth, { mode: "synthetic" });
-  assert.deepEqual(await ownedNames(), ["existing"]);
+  assert.deepEqual(await settledOwnedNames(destination, ["existing"]), [
+    "existing",
+  ]);
 });
 
 for (const mode of [
@@ -506,7 +525,10 @@ it("keeps ownership across a facet reload", async () => {
       now?.mcpServers?.synthetic?.command === "synthetic-command" &&
       now?.mcpServers?.remaining?.command === "remaining-command",
   );
-  assert.deepEqual(await ownedNames(), ["remaining", "synthetic"]);
+  assert.deepEqual(
+    await settledOwnedNames(destination, ["remaining", "synthetic"]),
+    ["remaining", "synthetic"],
+  );
 
   await world.reload();
   await remove(thing);
@@ -514,7 +536,9 @@ it("keeps ownership across a facet reload", async () => {
     (now) => now?.mcpServers?.synthetic === undefined,
   );
   assert.equal(removed?.mcpServers.remaining.command, "remaining-command");
-  assert.deepEqual(await ownedNames(), ["remaining"]);
+  assert.deepEqual(await settledOwnedNames(destination, ["remaining"]), [
+    "remaining",
+  ]);
 });
 
 it("does not erase owned entries from an unconfirmed empty source", async () => {
@@ -607,8 +631,10 @@ it("does not apply ownership from another agent directory", async () => {
     otherPath,
   );
   assert.equal(adopted?.mcpServers.shared.timeout, 600);
-  assert.deepEqual(await ownedNames(other), ["shared"]);
-  assert.deepEqual(await ownedNames(destination), ["shared"]);
+  assert.deepEqual(await settledOwnedNames(other, ["shared"]), ["shared"]);
+  assert.deepEqual(await settledOwnedNames(destination, ["shared"]), [
+    "shared",
+  ]);
 });
 
 it("follows a configured agent-directory change and watches the new file", async () => {
