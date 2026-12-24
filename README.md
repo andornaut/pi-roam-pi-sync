@@ -46,13 +46,15 @@ To stop the sync, turn the plugin off or uninstall it. The last written values s
 
 ## Configuration
 
-The plugin has no settings of its own. Change the values in Pi Roam: session defaults, **Model filters** and **Context autocompact**.
+Open **Installation Settings** and find **Pi sync settings**, or open the seeded thing's **Settings** face, to edit **Pi agent directory**. Leave it blank to use `PI_CODING_AGENT_DIR`, or `~/.pi/agent` when that is unset. A nonblank value takes precedence over the environment variable. The mirrored model, filter and compaction values still come from session defaults, **Model filters** and **Context autocompact**.
 
-It writes `settings.json` in `PI_CODING_AGENT_DIR` of the Pi Roam server's environment, else in `~/.pi/agent`. If the file is missing, nothing is written; start `pi` once to create it. If its folder is missing when Pi Roam starts, restart Pi Roam afterwards.
+The setting chooses where Pi sync writes `settings.json`; it does not reconfigure a running `pi`. Start Pi with `pi --agent-dir <dir>` (or set `PI_CODING_AGENT_DIR`) so it reads the same directory. Use an absolute path or a leading `~/` so Pi and Pi Roam cannot resolve a relative path against different working directories.
+
+If the file is missing, nothing is written; start `pi` once to create it. If its folder is missing when Pi Roam starts, restart Pi Roam afterwards.
 
 ## Privacy and safety
 
-The plugin reads the session defaults, the model catalog, the model filters and the compaction thresholds. It reads no credentials or message content and makes no network requests of its own. In Pi it reads and writes only `settings.json`, under the lock that Pi itself takes; credentials, MCP servers, instruction files and sessions are not touched.
+The plugin reads the session defaults, the model catalog, the model filters, the compaction thresholds and its configured agent directory. It reads no credentials or message content and makes no network requests of its own. In Pi it reads and writes only `settings.json` in the selected agent directory, under the lock that Pi itself takes; credentials, MCP servers, instruction files and sessions are not touched.
 
 ## Developing
 

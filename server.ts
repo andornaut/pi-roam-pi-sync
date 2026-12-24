@@ -9,9 +9,14 @@ import {
   sleep,
 } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
-import { ServerRuntime, thingAs } from "@earendil-works/pi-roam/v1/server";
+import {
+  ServerRuntime,
+  thingAs,
+  thingServer,
+} from "@earendil-works/pi-roam/v1/server";
 
 import { followed, watchFile } from "./changes.ts";
+import { PiSyncSettingsKind, PiSyncSettingsValue } from "./contract.ts";
 import { piSyncPlugin } from "./plugin.ts";
 import { type RoamSnapshot, updatedText } from "./settings.ts";
 import { changeSettings, settingsPath } from "./settings-file.ts";
@@ -22,11 +27,48 @@ const SETTLE_MS = 250;
 /** The wait after a failed read, which may have followed nothing that could start the next one. */
 const RETRY_MS = 60_000;
 
+const DEFAULT_SETTINGS: PiSyncSettingsValue = { agentDir: "" };
+const SettingsValue = piSyncPlugin.thingValue(PiSyncSettingsKind, "value", {
+  version: 1,
+  schema: PiSyncSettingsValue,
+  empty: DEFAULT_SETTINGS,
+});
+
 export default defineFacet((host) => {
+  thingServer(host, PiSyncSettingsKind, {
+    values: [SettingsValue],
+    implement: ({ self, thing }) => {
+      const value = SettingsValue.at(self, thing);
+      const stored = value.value;
+      return {
+        agentDir: () => self.derive([stored], ([now]) => now.agentDir),
+        configure: async (change, ctx) => {
+          let written = { ...DEFAULT_SETTINGS };
+          await value.update((now) => {
+            written = {
+              agentDir: change.agentDir?.trim() ?? now.agentDir,
+            };
+            return written;
+          }, ctx);
+          return written;
+        },
+      };
+    },
+    making: async ({ input, thing }, ctx) => {
+      await SettingsValue.start(
+        thing,
+        { agentDir: input.agentDir?.trim() ?? "" },
+        ctx,
+      );
+    },
+  });
+
   contribute(host, piSyncPlugin.id("sync"), (self) => {
     const runtime = self.registry(ServerRuntime);
     const asProvider = thingAs(self, ModelProvider);
     let latest: RoamSnapshot | undefined;
+    let watchedPath: string | undefined;
+    let stopWatching: AbortController | undefined;
     /** The last failure reported, so one that lasts is reported once. */
     let reported = "";
     const report = (error: unknown, ctx: Context) => {
@@ -40,11 +82,39 @@ export default defineFacet((host) => {
         );
       }
     };
+    const pathFor = (roam: RoamSnapshot) =>
+      settingsPath(process.env, roam.agentDir);
     const write = async (roam: RoamSnapshot, ctx: Context) => {
       try {
-        await changeSettings(settingsPath(), (text) => updatedText(text, roam));
+        await changeSettings(pathFor(roam), (text) => updatedText(text, roam));
         reported = "";
       } catch (error) {
+        report(error, ctx);
+      }
+    };
+    /** Watch the selected file, replacing the watcher when the directory setting changes. */
+    const watch = (path: string, ctx: Context) => {
+      if (watchedPath === path) {
+        return;
+      }
+      stopWatching?.abort();
+      stopWatching = undefined;
+      watchedPath = undefined;
+      const controller = new AbortController();
+      const signal =
+        ctx.abortSignal === undefined
+          ? controller.signal
+          : AbortSignal.any([ctx.abortSignal, controller.signal]);
+      try {
+        watchFile(path, SETTLE_MS, signal, () => {
+          if (latest !== undefined) {
+            void write(latest, ctx);
+          }
+        });
+        watchedPath = path;
+        stopWatching = controller;
+      } catch (error) {
+        controller.abort();
         report(error, ctx);
       }
     };
@@ -53,8 +123,10 @@ export default defineFacet((host) => {
       try {
         await runtime.value.host.root(async (server) => {
           const { changed, follow } = followed();
-          latest = await readSnapshot({ asProvider, follow }, server);
-          await write(latest, ctx);
+          const current = await readSnapshot({ asProvider, follow }, server);
+          latest = current;
+          watch(pathFor(current), ctx);
+          await write(current, ctx);
           await changed(server);
         }, ctx);
         await sleep(SETTLE_MS, ctx);
@@ -66,15 +138,6 @@ export default defineFacet((host) => {
       }
     };
     self.onLive(async (ctx) => {
-      try {
-        watchFile(settingsPath(), SETTLE_MS, ctx.abortSignal, () => {
-          if (latest !== undefined) {
-            void write(latest, ctx);
-          }
-        });
-      } catch (error) {
-        report(error, ctx);
-      }
       while (ctx.abortSignal?.aborted !== true) {
         // eslint-disable-next-line no-await-in-loop -- each round waits for the change that starts the next one
         await round(ctx);

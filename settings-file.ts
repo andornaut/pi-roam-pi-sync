@@ -5,6 +5,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+/** Expand the same leading tilde forms Pi accepts for its agent directory. */
+function expandTilde(path: string): string {
+  if (path === "~") {
+    return homedir();
+  }
+  return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+}
+
 const LOCK_TRIES = 40;
 const LOCK_WAIT_MS = 50;
 /** The age at which proper-lockfile takes a lock as left behind. */
@@ -13,15 +21,15 @@ const LOCK_STALE_MS = 10_000;
 const hasCode = (error: unknown, code: string) =>
   error instanceof Error && "code" in error && error.code === code;
 
-/** Pi's settings file: in `PI_CODING_AGENT_DIR` when set, as for Pi, else in `~/.pi/agent`. */
-export function settingsPath(env: NodeJS.ProcessEnv = process.env): string {
-  const folder = env.PI_CODING_AGENT_DIR;
-  return join(
-    folder === undefined || folder === ""
-      ? join(homedir(), ".pi", "agent")
-      : folder,
-    "settings.json",
-  );
+/** Pi's settings file: a configured agent directory, then `PI_CODING_AGENT_DIR`, else `~/.pi/agent`. */
+export function settingsPath(
+  env: NodeJS.ProcessEnv = process.env,
+  agentDir?: string,
+): string {
+  const configured = agentDir?.trim();
+  const folder =
+    configured || env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+  return join(expandTilde(folder), "settings.json");
 }
 
 async function takeLock(lock: string, triesLeft = LOCK_TRIES): Promise<void> {

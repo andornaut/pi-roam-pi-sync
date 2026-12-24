@@ -2,7 +2,7 @@
 // each builds on the ones before.
 
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import os, { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -34,6 +34,8 @@ import {
   type TestServer,
   testServer,
 } from "@earendil-works/pi-roam/v1/testing";
+
+import { PiSyncSettingsKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SIBLINGS = ["pi-roam-model-filter", "pi-roam-context-autocompact"];
@@ -94,20 +96,21 @@ type Settings = Record<string, unknown> & {
 };
 
 const path = () => join(folder, "settings.json");
-const settings = async (): Promise<Settings> =>
-  JSON.parse(await readFile(path(), "utf8"));
+const settings = async (file = path()): Promise<Settings> =>
+  JSON.parse(await readFile(file, "utf8"));
 
 /** Pi's settings once `done` holds of them, else as they are after 10 seconds, long before a retry is due. */
 async function settled(
   done: (now: Settings) => boolean,
   deadline = Date.now() + 10_000,
+  file = path(),
 ): Promise<Settings> {
-  const now = await settings().catch((): Settings => ({}));
+  const now = await settings(file).catch((): Settings => ({}));
   if (done(now) || Date.now() > deadline) {
     return now;
   }
   await delay(50);
-  return settled(done, deadline);
+  return settled(done, deadline, file);
 }
 
 /** Runs `change` on the one thing of `kind` in Pi, as the server. */
@@ -228,6 +231,51 @@ it("syncs at its start", async () => {
   const now = await settled(({ defaultModel }) => defaultModel === "faux-1");
   assert.equal(now.defaultModel, "faux-1");
   assert.deepEqual(now.enabledModels, ["faux/faux-1"]);
+});
+
+it("follows the configured Pi agent directory and watches its file", async () => {
+  const otherFolder = join(folder, "other");
+  const otherPath = join(otherFolder, "settings.json");
+  await mkdir(otherFolder);
+  await writeFile(otherPath, '{"theme":"light"}');
+  await onThing(PiSyncSettingsKind, async (thing, ctx) => {
+    const ref = await ctx.get(PiSyncSettingsKind.contract, {
+      workspace: pi,
+      thing: thing as IdOf<typeof PiSyncSettingsKind>,
+    });
+    await withTicks(ref, "edit")!.configure({ agentDir: otherFolder }, ctx);
+  });
+  const now = await settled(
+    ({ defaultModel }) => defaultModel === "faux-1",
+    Date.now() + 10_000,
+    otherPath,
+  );
+  assert.equal(now.defaultModel, "faux-1");
+  assert.equal(now.theme, "light");
+
+  await writeFile(otherPath, JSON.stringify({ ...now, defaultModel: "own" }));
+  const corrected = await settled(
+    ({ defaultModel }) => defaultModel === "faux-1",
+    Date.now() + 10_000,
+    otherPath,
+  );
+  assert.equal(corrected.defaultModel, "faux-1");
+
+  await writeFile(
+    path(),
+    JSON.stringify({ ...(await settings()), defaultModel: "own" }),
+  );
+  await onThing(PiSyncSettingsKind, async (thing, ctx) => {
+    const ref = await ctx.get(PiSyncSettingsKind.contract, {
+      workspace: pi,
+      thing: thing as IdOf<typeof PiSyncSettingsKind>,
+    });
+    await withTicks(ref, "edit")!.configure({ agentDir: "" }, ctx);
+  });
+  const restored = await settled(
+    ({ defaultModel }) => defaultModel === "faux-1",
+  );
+  assert.equal(restored.defaultModel, "faux-1");
 });
 
 it("reports no failure", () => {

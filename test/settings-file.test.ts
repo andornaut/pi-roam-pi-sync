@@ -32,6 +32,19 @@ it("finds the file where Pi does", () => {
   assert.equal(settingsPath({ PI_CODING_AGENT_DIR: folder }), path);
 });
 
+it("prefers the configured directory and keeps the environment fallback", () => {
+  const configured = join(folder, "configured");
+  assert.equal(
+    settingsPath({ PI_CODING_AGENT_DIR: folder }, ` ${configured} `),
+    join(configured, "settings.json"),
+  );
+  assert.equal(settingsPath({ PI_CODING_AGENT_DIR: folder }, "  "), path);
+  assert.equal(
+    settingsPath({}, "~/agent"),
+    join(homedir(), "agent", "settings.json"),
+  );
+});
+
 it("writes a change and gives the lock back", async () => {
   await writeFile(path, "old");
   assert.equal(await changeSettings(path, (text) => `${text} new`), true);

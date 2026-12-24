@@ -14,6 +14,8 @@ export type SyncModel = {
 
 /** Pi Roam's settings. An absent part is unknown or unset, and leaves Pi's own value as it is. */
 export type RoamSnapshot = {
+  /** Pi sync's own destination override; empty or absent uses the environment/default. */
+  readonly agentDir?: string;
   readonly defaultModel?: {
     readonly provider: string;
     readonly model: string;

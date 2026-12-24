@@ -18,6 +18,9 @@
     "sync"
   ],
   "type": "module",
+  "exports": {
+    "./contract": "./contract.ts"
+  },
   "files": [
     "*.ts",
     "*.tsx",

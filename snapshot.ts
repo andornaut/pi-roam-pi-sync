@@ -1,5 +1,6 @@
-// Pi Roam's settings as the server reads them now: the session defaults, the offered models, the picker's filters and
-// the compaction thresholds. The filter and compaction plugins are optional: without one, its part is absent.
+// Pi Roam's settings as the server reads them now: Pi sync's destination, the session defaults, the offered models,
+// the picker's filters and the compaction thresholds. The filter and compaction plugins are optional: without one,
+// its part is absent.
 
 import { CompactionSettingsKind } from "@andornaut/pi-roam-context-autocompact/contract";
 import { ModelFiltersKind } from "@andornaut/pi-roam-model-filter/contract";
@@ -29,6 +30,7 @@ import {
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 
 import type { Follow } from "./changes.ts";
+import { PiSyncSettingsKind } from "./contract.ts";
 import type { RoamSnapshot, SyncModel } from "./settings.ts";
 
 const TOKENS_PER_KIB = 1024;
@@ -55,6 +57,19 @@ async function onlyRow(
   });
   const { rows } = await follow(list.list, ctx);
   return rows.length === 1 ? rows[0] : undefined;
+}
+
+async function readAgentDir(pi: WorkspaceId, follow: Follow, ctx: ServerCtx) {
+  const row = await onlyRow(PiSyncSettingsKind, pi, follow, ctx);
+  const thing = row === undefined ? undefined : idOf(PiSyncSettingsKind, row);
+  if (thing === undefined) {
+    return undefined;
+  }
+  const read = withTicks(
+    await ctx.get(PiSyncSettingsKind.contract, { workspace: pi, thing }),
+    "read",
+  );
+  return read === undefined ? undefined : await follow(read.agentDir, ctx);
 }
 
 async function readDefaultModel(
@@ -166,12 +181,14 @@ export async function readSnapshot(
           }));
     });
 
+  const agentDir = await readAgentDir(pi, follow, ctx);
   const model = await readDefaultModel(pi, follow, ctx);
   const filters = await readFilters(pi, follow, ctx);
   const thresholds = await readThresholds(pi, follow, ctx);
   const defaultType =
     model === undefined ? undefined : types.get(model.provider);
   return {
+    ...(agentDir !== undefined && { agentDir }),
     models: modelsOf(rows),
     ...(model !== undefined &&
       defaultType !== undefined && {
