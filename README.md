@@ -3,7 +3,7 @@
 [![Test](https://github.com/andornaut/pi-roam-pi-sync/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/andornaut/pi-roam-pi-sync/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/license/MIT)
 
-Mirror Pi Roam's settings and Pi-wide MCP server things into the `pi` CLI, so both start with the same model, offer the same models, compact at the same point and use the same synced MCP servers. The sync is one way, from Pi Roam to Pi.
+Mirror Pi Roam's settings and enabled Pi-wide MCP server things into the `pi` CLI, covering model choice, filtering, compaction and MCP transports. This does not make Pi Roam plugins and Pi CLI extensions—or their full abilities—identical. The sync is one way, from Pi Roam to Pi.
 
 ## Features
 
@@ -63,8 +63,10 @@ In Pi it reads and writes only `settings.json` and `mcp.json` in the selected ag
 
 ## Limitations
 
-- Option A syncs Pi-wide `pi.mcp.server` things, including enabled This Pi/admin file entries kept as things. It does **not** sync other machine or project worker-file-only servers, or claim to reproduce a worker's complete effective MCP configuration.
-- Pi Roam's MCP thing has no configurable timeout. Pi-only `timeout`, `protocol`, header, environment and auth fields are preserved, not imported from Pi Roam.
+- Option A syncs enabled Pi-wide `pi.mcp.server` things, including enabled This Pi/admin file entries kept as things. It does **not** sync Pi Roam's separate machine or project worker-file servers, Pi CLI project overrides, or servers registered by Pi CLI extensions, or claim to reproduce a complete effective MCP configuration.
+- Kept-file disabling is not the same as Pi CLI's `enabled: false`: Pi Roam removes a kept thing when its file entry is disabled, and the sync can then remove the sync-owned Pi entry too. Disabled entries and project overrides that the sync does not own are left alone.
+- Pi Roam's MCP thing has no configurable timeout. Pi-only `timeout`, `protocol`, `description`, `exposure`, `toolExposure`, header, environment and auth fields are preserved, not imported from Pi Roam.
+- Pi Roam plugins and Pi CLI extensions are different plugin systems with different APIs and trust boundaries. This plugin does not install, remove, enable, disable or mirror either ecosystem; matching MCP names and connection states do not imply matching plugin abilities.
 - A first-run name/transport conflict is left unchanged and reported. Ownership is tracked separately for each agent directory. An initial or otherwise unconfirmed empty source list is not a deletion signal; a complete empty list after a confirmed nonempty, owned snapshot can retire the last sync-owned entry.
 - A newly discovered sign-in-dependent server is skipped. An exact existing Pi entry can be adopted without reading its auth files, preserving its Pi-side fields.
 - A running `pi` session keeps the settings and connections it started with; restart it to pick up changes.
