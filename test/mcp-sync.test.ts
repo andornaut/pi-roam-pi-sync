@@ -1,13 +1,17 @@
 // End-to-end MCP sync on an isolated things host. Every server and file value below is synthetic.
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
 import {
   mkdir,
   mkdtemp,
   readFile,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -57,8 +61,45 @@ const TestSettingsValue = piSyncPlugin.thingValue(PiSyncSettingsKind, "value", {
   schema: PiSyncSettingsValue,
   empty: { agentDir: "" },
 });
+let ownershipFailures = 0;
 const mcpOnly = defineFacet((host) => {
-  serveMcpSync(host);
+  const serve = host.serve.bind(host) as (...values: unknown[]) => unknown;
+  const syncHost = new Proxy(host, {
+    get(target, property) {
+      if (property !== "serve") {
+        return Reflect.get(target, property, target) as unknown;
+      }
+      return (
+        type: unknown,
+        factory: (...args: unknown[]) => unknown,
+        ...rest: unknown[]
+      ) => {
+        if (type !== McpOwnershipStore) {
+          return serve(type, factory, ...rest);
+        }
+        return serve(
+          type,
+          (...args: unknown[]) => {
+            const implementation = factory(...args) as {
+              replace: (args: unknown, ctx: unknown) => Promise<unknown>;
+            };
+            return {
+              ...implementation,
+              replace: async (args: unknown, ctx: unknown) => {
+                if (ownershipFailures > 0) {
+                  ownershipFailures -= 1;
+                  throw new Error("synthetic ownership detail");
+                }
+                return implementation.replace(args, ctx);
+              },
+            };
+          },
+          ...rest,
+        );
+      };
+    },
+  });
+  serveMcpSync(syncHost);
   thingServer(host, PiSyncSettingsKind, {
     values: [TestSettingsValue],
     implement: ({ self, thing }) => {
@@ -102,6 +143,7 @@ beforeEach(async () => {
   previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = destination;
   reports = [];
+  ownershipFailures = 0;
   previousConsoleError = console.error;
   console.error = (...args: unknown[]) => {
     reports.push(args.map(String).join(" "));
@@ -472,6 +514,74 @@ it("reports an unexpected config read failure value-free and recovers", async ()
   assert.equal(written?.mcpServers.synthetic.enabled, true);
 });
 
+it("reports ownership failure after a write and recovers", async () => {
+  ownershipFailures = 1;
+  const thing = await make("synthetic", stdio("synthetic-command"));
+  const report = await reported(
+    "MCP file changed but ownership is unconfirmed",
+  );
+  assert.match(report, /MCP file changed but ownership is unconfirmed/);
+  assert.equal(report.includes("MCP settings could not be read"), false);
+  assert.equal(report.includes("synthetic ownership detail"), false);
+  assert.equal(report.includes("synthetic-command"), false);
+  const written = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  assert.equal(written?.mcpServers.synthetic.command, "synthetic-command");
+
+  runtime.fire();
+  assert.deepEqual(await settledOwnedNames(destination, ["synthetic"]), [
+    "synthetic",
+  ]);
+  await patch(thing, { transport: stdio("new-command") });
+  const recovered = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "new-command",
+  );
+  assert.equal(recovered?.mcpServers.synthetic.command, "new-command");
+  assert.deepEqual(await settledOwnedNames(destination, ["synthetic"]), [
+    "synthetic",
+  ]);
+  assert.equal(
+    reports.join("\n").includes("synthetic ownership detail"),
+    false,
+  );
+  assert.equal(
+    reports.join("\n").includes("MCP settings could not be read"),
+    false,
+  );
+});
+
+it("reports a symlink destination value-free and recovers after replacement", async () => {
+  const target = join(root, "target.json");
+  const targetText = JSON.stringify({
+    mcpServers: {
+      synthetic: {
+        command: "synthetic-secret-command",
+        url: "https://user:pass@synthetic.invalid/mcp",
+      },
+    },
+  });
+  await writeFile(target, targetText);
+  await symlink(target, path());
+  await make("synthetic", stdio("synthetic-command"));
+  const report = await reported("mcp.json is a symlink");
+  assert.match(report, /mcp\.json is a symlink/);
+  assert.equal(report.includes(target), false);
+  assert.equal(report.includes(targetText), false);
+  assert.equal(report.includes("synthetic-secret-command"), false);
+  assert.equal(report.includes("user:pass"), false);
+  assert.equal(await readFile(target, "utf8"), targetText);
+  assert.equal(await readFile(path(), "utf8"), targetText);
+
+  await rm(path());
+  await writeFile(path(), JSON.stringify({ mcpServers: {} }));
+  runtime.fire();
+  const written = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  assert.equal(written?.mcpServers.synthetic.enabled, true);
+});
+
 it("keeps a malformed destination unchanged and recovers when Pi fixes it", async () => {
   await writeFile(path(), "{not-json");
   await make("synthetic", stdio("synthetic-command"));
@@ -702,4 +812,74 @@ it("follows a configured agent-directory change and watches the new file", async
     (await read()).mcpServers.synthetic.command,
     "synthetic-command",
   );
+});
+
+it("reports watcher setup failure and reattaches on the next event", async () => {
+  await rm(destination, { recursive: true, force: true });
+  await make("synthetic", stdio("synthetic-command"));
+  const report = await reported("MCP destination watcher failed");
+  assert.match(report, /MCP destination watcher failed/);
+  assert.equal(report.includes("synthetic-command"), false);
+  await assert.rejects(stat(path()), { code: "ENOENT" });
+
+  await mkdir(destination);
+  runtime.fire();
+  const written = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  assert.equal(written?.mcpServers.synthetic.enabled, true);
+});
+
+it("reports a runtime watcher failure and reattaches", async () => {
+  const originalWatch = fs.watch;
+  let failWatcher = true;
+  let emitFailure: (() => void) | undefined;
+  const fakeWatch = (...args: unknown[]) => {
+    if (args[0] === destination && failWatcher) {
+      const watcher = new EventEmitter() as EventEmitter & {
+        close: () => void;
+      };
+      watcher.close = () => {
+        queueMicrotask(() => watcher.emit("close"));
+      };
+      emitFailure = () =>
+        watcher.emit("error", new Error("synthetic watcher detail"));
+      return watcher;
+    }
+    return (originalWatch as (...values: unknown[]) => unknown)(...args);
+  };
+  fs.watch = fakeWatch as typeof fs.watch;
+  syncBuiltinESMExports();
+  try {
+    await make("synthetic", stdio("synthetic-command"));
+    await settled(
+      (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+    );
+    const fail = emitFailure;
+    assert.notEqual(fail, undefined);
+    failWatcher = false;
+    fail!();
+    const report = await reported("MCP destination watcher failed");
+    assert.match(report, /MCP destination watcher failed/);
+    assert.equal(report.includes("synthetic watcher detail"), false);
+
+    runtime.fire();
+    await delay(400);
+    await writeFile(
+      path(),
+      JSON.stringify({
+        mcpServers: {
+          synthetic: { command: "pi-edit", args: [], enabled: true },
+        },
+      }),
+    );
+    const restored = await settled(
+      (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+    );
+    assert.equal(restored?.mcpServers.synthetic.command, "synthetic-command");
+  } finally {
+    // eslint-disable-next-line require-atomic-updates -- restore the process-wide watch after this controlled run
+    fs.watch = originalWatch;
+    syncBuiltinESMExports();
+  }
 });

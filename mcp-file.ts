@@ -1,6 +1,6 @@
 // Atomic, mode-preserving mcp.json changes. Errors are value-free so file contents cannot reach a log.
 import { randomUUID } from "node:crypto";
-import { open, readFile, rename, rm, stat } from "node:fs/promises";
+import { lstat, open, readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import { agentDirectory, takeLock } from "./settings-file.ts";
@@ -21,6 +21,14 @@ export class McpFileError extends Error {
   }
 }
 
+/** A final-component symlink, reported without its target or any file value. */
+export class McpSymlinkError extends Error {
+  constructor() {
+    super("MCP file is a symlink");
+    this.name = "McpSymlinkError";
+  }
+}
+
 function isMissing(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -32,8 +40,15 @@ function isMissing(error: unknown): boolean {
 
 async function readText(path: string): Promise<string | undefined> {
   try {
+    const current = await lstat(path);
+    if (current.isSymbolicLink()) {
+      throw new McpSymlinkError();
+    }
     return await readFile(path, "utf8");
   } catch (error) {
+    if (error instanceof McpSymlinkError) {
+      throw error;
+    }
     if (isMissing(error)) {
       return undefined;
     }
@@ -48,12 +63,15 @@ async function writeAtomic(path: string, text: string): Promise<void> {
   );
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    const current = await stat(path).catch((error: unknown) => {
+    const current = await lstat(path).catch((error: unknown) => {
       if (isMissing(error)) {
         return undefined;
       }
       throw new McpFileError("write");
     });
+    if (current?.isSymbolicLink()) {
+      throw new McpSymlinkError();
+    }
     const mode = current === undefined ? 0o600 : current.mode & 0o777;
     handle = await open(temporary, "wx", mode);
     await handle.chmod(mode);
@@ -61,10 +79,22 @@ async function writeAtomic(path: string, text: string): Promise<void> {
     await handle.sync();
     await handle.close();
     handle = undefined;
+    const beforeRename = await lstat(path).catch((error: unknown) => {
+      if (isMissing(error)) {
+        return undefined;
+      }
+      throw new McpFileError("write");
+    });
+    if (beforeRename?.isSymbolicLink()) {
+      throw new McpSymlinkError();
+    }
     await rename(temporary, path);
-  } catch {
+  } catch (error) {
     await handle?.close().catch(() => {});
     await rm(temporary, { force: true }).catch(() => {});
+    if (error instanceof McpSymlinkError) {
+      throw error;
+    }
     throw new McpFileError("write");
   }
 }

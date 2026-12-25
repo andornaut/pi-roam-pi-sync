@@ -1,19 +1,27 @@
 import assert from "node:assert/strict";
 import {
   chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
+  readlink,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 
-import { changeMcpFile, McpFileError, mcpPath } from "../mcp-file.ts";
+import {
+  changeMcpFile,
+  McpFileError,
+  mcpPath,
+  McpSymlinkError,
+} from "../mcp-file.ts";
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -110,5 +118,49 @@ it("reports file failures without retaining file text", async () => {
       error.operation === "read" &&
       error.message === "MCP file read failed" &&
       !error.message.includes("synthetic"),
+  );
+});
+
+it("rejects a final-component symlink without reading or replacing it", async () => {
+  const root = await folder();
+  const target = join(root, "target.json");
+  const path = join(root, "mcp.json");
+  const targetText = JSON.stringify({
+    mcpServers: {
+      synthetic: {
+        command: "synthetic-secret-command",
+        url: "https://user:pass@synthetic.invalid/mcp",
+      },
+    },
+  });
+  await writeFile(target, targetText);
+  await symlink(target, path);
+  let called = false;
+  await assert.rejects(
+    changeMcpFile(path, () => {
+      called = true;
+      return { text: "replacement", value: "written" };
+    }),
+    (error: unknown) => {
+      if (!(error instanceof McpSymlinkError)) {
+        return false;
+      }
+      const rendered = `${error.name} ${error.message} ${error.stack}`;
+      return (
+        error.message === "MCP file is a symlink" &&
+        !rendered.includes(target) &&
+        !rendered.includes(targetText) &&
+        !rendered.includes("synthetic-secret-command") &&
+        !rendered.includes("user:pass")
+      );
+    },
+  );
+  assert.equal(called, false);
+  assert.equal(await readlink(path), target);
+  assert.equal(await readFile(target, "utf8"), targetText);
+  assert.equal((await lstat(path)).isSymbolicLink(), true);
+  assert.deepEqual(
+    (await readdir(root)).filter((name) => name.includes(".tmp")),
+    [],
   );
 });

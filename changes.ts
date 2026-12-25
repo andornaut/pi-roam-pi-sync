@@ -56,15 +56,26 @@ export function followed(): {
 
 /**
  * Calls `changed` once the file at `path` has been still for `settleMs` after a change, until `signal` aborts. It
- * watches the folder, so a file that is replaced or made later counts. Throws when there is no folder.
+ * watches the folder, so a file that is replaced or made later counts. Throws when there is no folder. `onFailure`
+ * runs once when the watcher errors or closes without an abort; the returned watcher lets the caller close it.
  */
 export function watchFile(
   path: string,
   settleMs: number,
   signal: AbortSignal | undefined,
   changed: () => void,
-): void {
+  onFailure: () => void,
+): ReturnType<typeof watch> {
   let timer: NodeJS.Timeout | undefined;
+  let failed = false;
+  const fail = () => {
+    if (failed || signal?.aborted === true) {
+      return;
+    }
+    failed = true;
+    clearTimeout(timer);
+    onFailure();
+  };
   const watcher = watch(
     dirname(path),
     { persistent: false, ...(signal !== undefined && { signal }) },
@@ -75,7 +86,13 @@ export function watchFile(
       }
     },
   );
-  watcher.on("close", () => clearTimeout(timer));
-  // The folder going away ends the watch; the next start of the plugin watches again.
-  watcher.on("error", () => watcher.close());
+  watcher.on("close", () => {
+    clearTimeout(timer);
+    fail();
+  });
+  watcher.on("error", () => {
+    fail();
+    watcher.close();
+  });
+  return watcher;
 }

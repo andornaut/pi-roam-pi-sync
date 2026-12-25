@@ -38,6 +38,13 @@ const SETTLE_MS = 250;
 const RETRY_MS = 60_000;
 const PREVIOUS_SETTINGS_NAME = "Pi sync settings";
 
+class SettingsWatcherError extends Error {
+  constructor() {
+    super("settings watcher failed");
+    this.name = "SettingsWatcherError";
+  }
+}
+
 type ServerCtx = Ctx<PiRoamPrincipal>;
 
 const DEFAULT_SETTINGS: PiSyncSettingsValue = { agentDir: "" };
@@ -111,6 +118,9 @@ export default defineFacet((host) => {
     let latest: RoamSnapshot | undefined;
     let watchedPath: string | undefined;
     let stopWatching: AbortController | undefined;
+    let watchFailure: SettingsWatcherError | undefined;
+    let wake = () => {};
+    let watcherReported = false;
     /** The last failure reported, so one that lasts is reported once. */
     let reported = "";
     const report = (error: unknown, ctx: Context) => {
@@ -120,6 +130,16 @@ export default defineFacet((host) => {
         reportError(
           "andornaut.pi-sync: Pi's settings were not synced",
           error,
+          ctx,
+        );
+      }
+    };
+    const reportWatcher = (ctx: Context) => {
+      if (ctx.abortSignal?.aborted !== true && !watcherReported) {
+        watcherReported = true;
+        reportError(
+          "andornaut.pi-sync: Pi's settings watcher failed",
+          new Error("settings watcher failed"),
           ctx,
         );
       }
@@ -135,7 +155,7 @@ export default defineFacet((host) => {
       }
     };
     /** Watch the selected file, replacing the watcher when the directory setting changes. */
-    const watch = (path: string, ctx: Context) => {
+    const watch = (path: string, ctx: Context, onFailure: () => void) => {
       if (watchedPath === path) {
         return;
       }
@@ -148,36 +168,84 @@ export default defineFacet((host) => {
           ? controller.signal
           : AbortSignal.any([ctx.abortSignal, controller.signal]);
       try {
-        watchFile(path, SETTLE_MS, signal, () => {
-          if (latest !== undefined) {
-            void write(latest, ctx);
-          }
-        });
+        watchFile(
+          path,
+          SETTLE_MS,
+          signal,
+          () => {
+            if (latest !== undefined) {
+              void write(latest, ctx);
+            }
+          },
+          () => {
+            if (stopWatching !== controller) {
+              return;
+            }
+            controller.abort();
+            watchedPath = undefined;
+            stopWatching = undefined;
+            onFailure();
+          },
+        );
         watchedPath = path;
         stopWatching = controller;
-      } catch (error) {
+        watcherReported = false;
+      } catch {
         controller.abort();
-        report(error, ctx);
+        watchedPath = undefined;
+        stopWatching = undefined;
+        throw new SettingsWatcherError();
       }
     };
     /** Reads and writes the settings once, then waits for a change of anything it read. */
     const round = async (ctx: Context) => {
       try {
+        const pendingFailure = watchFailure;
+        watchFailure = undefined;
+        if (pendingFailure !== undefined) {
+          reportWatcher(ctx);
+        }
         await runtime.value.host.root(async (server) => {
           if (!nameChecked) {
             // eslint-disable-next-line require-atomic-updates -- only this onLive loop checks and sets nameChecked
             nameChecked = await renameSettingsThing(server);
           }
-          const { changed, follow } = followed();
+          const { changed, follow, notify } = followed();
+          wake = notify;
+          const failWatcher = () => {
+            const failure = new SettingsWatcherError();
+            watchFailure = failure;
+            reportWatcher(ctx);
+            wake();
+          };
           const current = await readSnapshot({ asProvider, follow }, server);
+          if (watchFailure !== undefined) {
+            throw watchFailure;
+          }
           latest = current;
-          watch(pathFor(current), ctx);
+          watch(pathFor(current), ctx, failWatcher);
+          if (watchFailure !== undefined) {
+            throw watchFailure;
+          }
           await write(current, ctx);
+          if (watchFailure !== undefined) {
+            throw watchFailure;
+          }
           await changed(server);
+          if (watchFailure !== undefined) {
+            throw watchFailure;
+          }
         }, ctx);
         await sleep(SETTLE_MS, ctx);
       } catch (error) {
-        report(error, ctx);
+        if (watchFailure === error) {
+          watchFailure = undefined;
+        }
+        if (error instanceof SettingsWatcherError) {
+          reportWatcher(ctx);
+        } else {
+          report(error, ctx);
+        }
         if (ctx.abortSignal?.aborted !== true) {
           await sleep(RETRY_MS, ctx);
         }

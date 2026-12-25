@@ -16,13 +16,32 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 
 import { followed, watchFile } from "./changes.ts";
-import { changeMcpFile, McpFileError, mcpPath } from "./mcp-file.ts";
+import {
+  changeMcpFile,
+  McpFileError,
+  mcpPath,
+  McpSymlinkError,
+} from "./mcp-file.ts";
 import { McpOwnershipStore, serveMcpOwnership } from "./mcp-ownership.ts";
 import { McpFormatError, type McpNote, mergeMcpFile } from "./mcp-settings.ts";
 import { InvalidMcpNameError, readMcpSnapshot } from "./mcp-source.ts";
 import { piSyncPlugin } from "./plugin.ts";
 
 const SETTLE_MS = 250;
+
+class McpWatcherError extends Error {
+  constructor() {
+    super("MCP watcher failed");
+    this.name = "McpWatcherError";
+  }
+}
+
+class McpOwnershipError extends Error {
+  constructor() {
+    super("MCP ownership unconfirmed");
+    this.name = "McpOwnershipError";
+  }
+}
 
 type Issue = {
   readonly key: string;
@@ -63,11 +82,35 @@ function errorIssue(error: unknown): Issue {
       reason: "malformed MCP file",
     };
   }
+  if (error instanceof McpSymlinkError) {
+    return {
+      key: "symlink",
+      message:
+        "andornaut.pi-sync: Pi's mcp.json is a symlink; nothing was written",
+      reason: "MCP file is a symlink",
+    };
+  }
   if (error instanceof McpFileError) {
     return {
       key: `file-${error.operation}`,
       message: `andornaut.pi-sync: MCP file ${error.operation} failed; the file was not updated`,
       reason: `MCP file ${error.operation} failed`,
+    };
+  }
+  if (error instanceof McpOwnershipError) {
+    return {
+      key: "ownership",
+      message:
+        "andornaut.pi-sync: MCP file changed but ownership is unconfirmed",
+      reason: "MCP ownership unconfirmed",
+    };
+  }
+  if (error instanceof McpWatcherError) {
+    return {
+      key: "watcher",
+      message:
+        "andornaut.pi-sync: MCP destination watcher failed; sync will retry on the next event",
+      reason: "MCP watcher failed",
     };
   }
   return {
@@ -93,6 +136,8 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
     let canConfirmEmpty = false;
     let confirmedPath: string | undefined;
     let stopWatching: AbortController | undefined;
+    let watchFailure: McpWatcherError | undefined;
+    let watcherFailed = false;
     let activeIssues = new Set<string>();
 
     const reportIssues = (
@@ -106,7 +151,11 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
         }
       }
       if (complete) {
-        activeIssues = new Set(issues.map(({ key }) => key));
+        const keys = issues.map(({ key }) => key);
+        if (watcherFailed) {
+          keys.push("watcher");
+        }
+        activeIssues = new Set(keys);
       } else {
         for (const issue of issues) {
           activeIssues.add(issue.key);
@@ -114,7 +163,7 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
       }
     };
 
-    const watch = (path: string, ctx: Context) => {
+    const watch = (path: string, ctx: Context, onFailure: () => void) => {
       if (watchedPath === path) {
         return;
       }
@@ -127,12 +176,30 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
           ? controller.signal
           : AbortSignal.any([ctx.abortSignal, controller.signal]);
       try {
-        watchFile(path, SETTLE_MS, signal, () => wake());
+        watchFile(
+          path,
+          SETTLE_MS,
+          signal,
+          () => wake(),
+          () => {
+            if (stopWatching !== controller) {
+              return;
+            }
+            controller.abort();
+            watchedPath = undefined;
+            stopWatching = undefined;
+            onFailure();
+          },
+        );
         watchedPath = path;
         stopWatching = controller;
+        watcherFailed = false;
+        activeIssues.delete("watcher");
       } catch {
         controller.abort();
-        reportIssues([errorIssue(new McpFileError("read"))], false, ctx);
+        watchedPath = undefined;
+        stopWatching = undefined;
+        throw new McpWatcherError();
       }
     };
 
@@ -145,6 +212,19 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
             followed();
           closeFollows = close;
           wake = notify;
+          const pendingFailure = watchFailure;
+          watchFailure = undefined;
+          if (pendingFailure !== undefined) {
+            watcherFailed = true;
+            reportIssues([errorIssue(pendingFailure)], false, ctx);
+          }
+          const failWatcher = () => {
+            const failure = new McpWatcherError();
+            watcherFailed = true;
+            watchFailure = failure;
+            reportIssues([errorIssue(failure)], false, ctx);
+            wake();
+          };
           try {
             const snapshot = await readMcpSnapshot({
               runtime,
@@ -161,6 +241,9 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
               changedSinceStart,
               ctx,
             });
+            if (watchFailure !== undefined) {
+              throw watchFailure;
+            }
             if (snapshot !== undefined) {
               const current = snapshot;
               const path = mcpPath(process.env, current.agentDir);
@@ -170,12 +253,18 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
               const emptyConfirmed =
                 current.servers.length === 0 && canConfirmEmpty;
               if (current.servers.length > 0 || emptyConfirmed) {
-                watch(path, ctx);
+                watch(path, ctx, failWatcher);
+                if (watchFailure !== undefined) {
+                  throw watchFailure;
+                }
                 await follow(ownership.revision, ctx);
                 const owned = await ownership.names(
                   { agentDir: dirname(path) },
                   ctx,
                 );
+                if (watchFailure !== undefined) {
+                  throw watchFailure;
+                }
                 const result = await changeMcpFile(path, (text) => {
                   if (
                     changedSinceStart() ||
@@ -194,14 +283,27 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
                   );
                   return { text: merge.text, value: merge };
                 });
+                if (watchFailure !== undefined) {
+                  throw watchFailure;
+                }
                 if (result !== undefined) {
-                  await ownership.replace(
-                    {
-                      agentDir: dirname(path),
-                      names: [...result.value.ownedNames],
-                    },
-                    ctx,
-                  );
+                  try {
+                    await ownership.replace(
+                      {
+                        agentDir: dirname(path),
+                        names: [...result.value.ownedNames],
+                      },
+                      ctx,
+                    );
+                  } catch (error) {
+                    if (result.written) {
+                      throw new McpOwnershipError();
+                    }
+                    throw error;
+                  }
+                  if (watchFailure !== undefined) {
+                    throw watchFailure;
+                  }
                   reportIssues(result.value.notes.map(noteIssue), true, ctx);
                   canConfirmEmpty =
                     current.servers.length > 0 &&
@@ -210,10 +312,25 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
                 }
               }
             }
+            if (watchFailure !== undefined) {
+              throw watchFailure;
+            }
           } catch (error) {
+            if (watchFailure === error) {
+              watchFailure = undefined;
+            }
+            if (error instanceof McpWatcherError) {
+              watcherFailed = true;
+            }
             reportIssues([errorIssue(error)], false, ctx);
           }
           await changed(ctx);
+          if (watchFailure !== undefined) {
+            const failure = watchFailure;
+            watchFailure = undefined;
+            watcherFailed = true;
+            reportIssues([errorIssue(failure)], false, ctx);
+          }
           await sleep(SETTLE_MS, ctx);
         }
       } finally {
