@@ -34,7 +34,7 @@ import { readSnapshot } from "./snapshot.ts";
 
 /** How long changes are gathered: one action may change several values. */
 const SETTLE_MS = 250;
-/** The wait after a failed read, which may have followed nothing that could start the next one. */
+/** The wait before retrying a settings round that threw, since no later event is guaranteed. */
 const RETRY_MS = 60_000;
 const PREVIOUS_SETTINGS_NAME = "Pi sync settings";
 
