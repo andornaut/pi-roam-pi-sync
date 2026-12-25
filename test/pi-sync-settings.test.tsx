@@ -385,3 +385,55 @@ it(
     assert.deepEqual(on.errors, []);
   },
 );
+
+it("preserves an ABA draft until its own write completes", CASE, async () => {
+  const agentDir = standInValue<string>("/tmp/first");
+  const pending: DeferredWrite[] = [];
+  const on = await opened(
+    <Settings />,
+    agentDir,
+    ["read", "edit"],
+    deferredConfigures(agentDir, pending),
+  );
+  await waitFor(() => assert.equal(field()?.value, "/tmp/first"));
+
+  await on.user.clear(field()!);
+  await on.user.type(field()!, "/tmp/older");
+  await on.user.tab();
+  await waitFor(() => assert.equal(pending.length, 1));
+
+  await on.user.clear(field()!);
+  await on.user.type(field()!, "/tmp/newer");
+  await on.user.tab();
+  await on.user.clear(field()!);
+  await on.user.type(field()!, "/tmp/older");
+  await on.user.tab();
+
+  assert.equal(pending.length, 1);
+  assert.deepEqual(configures(on), [{ agentDir: "/tmp/older" }]);
+  assert.equal(field()?.value, "/tmp/older");
+
+  pending[0]!.release();
+  await waitFor(() => assert.equal(pending.length, 2));
+  assert.equal(pending[0]!.completed, true);
+  assert.equal(field()?.value, "/tmp/older");
+
+  pending[1]!.release();
+  await waitFor(() => assert.equal(pending.length, 3));
+  assert.equal(pending[1]!.completed, true);
+  assert.equal(agentDir.value, "/tmp/newer");
+  assert.equal(field()?.value, "/tmp/older");
+
+  pending[2]!.release();
+  await waitFor(() => assert.equal(pending[2]!.completed, true));
+  await waitFor(() => assert.equal(agentDir.value, "/tmp/older"));
+  assert.deepEqual(configures(on), [
+    { agentDir: "/tmp/older" },
+    { agentDir: "/tmp/newer" },
+    { agentDir: "/tmp/older" },
+  ]);
+
+  agentDir.set("/tmp/outside");
+  await waitFor(() => assert.equal(field()?.value, "/tmp/outside"));
+  assert.deepEqual(on.errors, []);
+});

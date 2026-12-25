@@ -52,10 +52,10 @@ export function PiSyncSettingsForm({
       const result = await action.overlap((ctx) =>
         edit.configure({ agentDir: request.sent }, ctx),
       );
-      if (result.kind === "done") {
-        setDraft((now) => (now === request.draft ? undefined : now));
-      }
       if (latestWrite.current === request) {
+        if (result.kind === "done") {
+          setDraft((now) => (now === request.draft ? undefined : now));
+        }
         latestWrite.current = undefined;
       }
     });
