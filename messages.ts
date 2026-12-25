@@ -17,9 +17,5 @@ export const messages = piSyncPlugin.messages({
     agentDirRelative: "Use an absolute path, ~, or ~/...",
     agentDirDefault: "PI_CODING_AGENT_DIR or ~/.pi/agent",
     agentDirPlaceholder: "~/.pi/agent",
-    save: "Save",
-    savePending: "Saving...",
-    saveSuccess: "Saved",
-    saveError: "Not saved",
   },
 });

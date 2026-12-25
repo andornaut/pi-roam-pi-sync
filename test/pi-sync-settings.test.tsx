@@ -288,7 +288,7 @@ it("keeps a rejected draft and shows endpoint validation", CASE, async () => {
   assert.deepEqual(configures(on), []);
   assert.equal(agentDir.value, "/tmp/first");
   await on.user.tab();
-  await on.screen.findByText("Use an absolute path or one that starts with ~/");
+  await on.screen.findByText("Use an absolute path, ~, or ~/...");
   assert.equal(field()?.value, "relative/agent");
   assert.equal(agentDir.value, "/tmp/first");
   assert.deepEqual(configures(on), [{ agentDir: "relative/agent" }]);
@@ -299,7 +299,7 @@ it("keeps a rejected draft and shows endpoint validation", CASE, async () => {
   await waitFor(() => assert.equal(agentDir.value, "/tmp/second"));
   await waitFor(() =>
     assert.equal(
-      on.screen.queryByText("Use an absolute path or one that starts with ~/"),
+      on.screen.queryByText("Use an absolute path, ~, or ~/..."),
       null,
     ),
   );
