@@ -6,6 +6,7 @@ import { afterEach, it } from "node:test";
 import {
   BACKGROUND_CONTEXT as context,
   PI_WORKSPACE,
+  PluginError,
   type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -26,8 +27,8 @@ import {
 import { ThingPages } from "@earendil-works/pi-roam/v1/web/kit";
 import { waitFor } from "@testing-library/dom";
 
-import { checkedAgentDir } from "../agent-dir.ts";
 import { PiSyncSettingsKind } from "../contract.ts";
+import { messages } from "../messages.ts";
 import { piSyncPlugin } from "../plugin.ts";
 import web from "../web.tsx";
 
@@ -123,8 +124,15 @@ async function opened(
         standIn(PiSyncSettingsKind, ({ self }) => ({
           agentDir: () => agentDir.watch(self),
           configure: async (change) => {
+            if (change.agentDir === "relative/agent") {
+              throw new PluginError(
+                piSyncPlugin.id("relative-agent-dir"),
+                "synthetic relative directory refusal",
+                { message: messages.message("agentDirRelative") },
+              );
+            }
             if (change.agentDir !== undefined) {
-              agentDir.set(checkedAgentDir(change.agentDir));
+              agentDir.set(change.agentDir.trim());
             }
             return { agentDir: agentDir.value };
           },

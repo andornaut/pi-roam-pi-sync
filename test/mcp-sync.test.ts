@@ -841,17 +841,23 @@ it("reports a runtime watcher failure and reattaches", async () => {
   const originalWatch = fs.watch;
   let failWatcher = true;
   let emitFailure: (() => void) | undefined;
+  let reattached = false;
   const fakeWatch = (...args: unknown[]) => {
-    if (args[0] === destination && failWatcher) {
-      const watcher = new EventEmitter() as EventEmitter & {
-        close: () => void;
-      };
-      watcher.close = () => {
-        queueMicrotask(() => watcher.emit("close"));
-      };
-      emitFailure = () =>
-        watcher.emit("error", new Error("synthetic watcher detail"));
-      return watcher;
+    if (args[0] === destination) {
+      if (failWatcher) {
+        const watcher = new EventEmitter() as EventEmitter & {
+          close: () => void;
+        };
+        watcher.close = () => {
+          queueMicrotask(() => watcher.emit("close"));
+        };
+        emitFailure = () =>
+          watcher.emit("error", new Error("synthetic watcher detail"));
+        return watcher;
+      }
+      if (emitFailure !== undefined) {
+        reattached = true;
+      }
     }
     return (originalWatch as (...values: unknown[]) => unknown)(...args);
   };
@@ -871,7 +877,14 @@ it("reports a runtime watcher failure and reattaches", async () => {
     assert.equal(report.includes("synthetic watcher detail"), false);
 
     runtime.fire();
-    await delay(400);
+    const observedReattachment = async (deadline: number): Promise<boolean> => {
+      if (reattached || Date.now() > deadline) {
+        return reattached;
+      }
+      await delay(50);
+      return observedReattachment(deadline);
+    };
+    assert.equal(await observedReattachment(Date.now() + 10_000), true);
     await writeFile(
       path(),
       JSON.stringify({

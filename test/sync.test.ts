@@ -359,3 +359,71 @@ it("renames only the original Settings label at startup", async () => {
 it("reports no failure", () => {
   assert.deepEqual(server.errors, []);
 });
+
+it("reports a settings watcher setup failure and recovers on restart", async () => {
+  const watched = join(folder, "watched");
+  const watchedPath = join(watched, "settings.json");
+  await mkdir(watched);
+  await writeFile(watchedPath, '{"defaultModel":"own"}');
+  await onThing(PiSyncSettingsKind, async (thing, ctx) => {
+    const ref = await ctx.get(PiSyncSettingsKind.contract, {
+      workspace: pi,
+      thing: thing as IdOf<typeof PiSyncSettingsKind>,
+    });
+    await withTicks(ref, "edit")!.configure({ agentDir: watched }, ctx);
+  });
+  const initial = await settled(
+    ({ defaultModel }) => defaultModel === "faux-1",
+    Date.now() + 10_000,
+    watchedPath,
+  );
+  assert.equal(initial.defaultModel, "faux-1");
+
+  const previousConsoleError = console.error;
+  const reports: string[] = [];
+  const restore = () => {
+    console.error = previousConsoleError;
+  };
+  console.error = (...args: unknown[]) => {
+    reports.push(args.map(String).join(" "));
+  };
+  try {
+    await server.stop(context);
+    await rm(watched, { recursive: true, force: true });
+    // eslint-disable-next-line require-atomic-updates -- the cases run one after another
+    server = await server.restart(context);
+    const reported = async (deadline: number): Promise<string> => {
+      const report = reports.join("\n");
+      if (
+        report.includes("Pi's settings watcher failed") ||
+        Date.now() > deadline
+      ) {
+        return report;
+      }
+      await delay(50);
+      return reported(deadline);
+    };
+    const report = await reported(Date.now() + 10_000);
+    assert.match(report, /Pi's settings watcher failed/);
+    assert.match(report, /settings watcher failed/);
+    assert.equal(report.includes(watched), false);
+    await assert.rejects(readFile(watchedPath, "utf8"), { code: "ENOENT" });
+
+    await mkdir(watched);
+    await writeFile(watchedPath, '{"defaultModel":"own"}');
+    await restart();
+    const recovered = await settled(
+      ({ defaultModel }) => defaultModel === "faux-1",
+      Date.now() + 10_000,
+      watchedPath,
+    );
+    assert.equal(recovered.defaultModel, "faux-1");
+    assert.equal(
+      reports.filter((line) => line.includes("Pi's settings watcher failed"))
+        .length,
+      1,
+    );
+  } finally {
+    restore();
+  }
+});
