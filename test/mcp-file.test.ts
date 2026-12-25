@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   chmod,
   lstat,
@@ -12,6 +13,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
@@ -156,6 +158,75 @@ it("rejects a final-component symlink without reading or replacing it", async ()
     },
   );
   assert.equal(called, false);
+  assert.equal(await readlink(path), target);
+  assert.equal(await readFile(target, "utf8"), targetText);
+  assert.equal((await lstat(path)).isSymbolicLink(), true);
+  assert.deepEqual(
+    (await readdir(root)).filter((name) => name.includes(".tmp")),
+    [],
+  );
+});
+
+it("rejects a symlink introduced before atomic replacement", async () => {
+  const root = await folder();
+  const target = join(root, "target.json");
+  const path = join(root, "mcp.json");
+  const originalText = '{"mcpServers":{}}\n';
+  const targetText = JSON.stringify({
+    mcpServers: {
+      synthetic: {
+        command: "synthetic-secret-command",
+        url: "https://user:pass@synthetic.invalid/mcp",
+      },
+    },
+  });
+  await writeFile(path, originalText);
+  await writeFile(target, targetText);
+  const originalLstat = fs.promises.lstat;
+  let calls = 0;
+  const fakeLstat = async (...args: unknown[]) => {
+    calls += 1;
+    if (calls === 3) {
+      await rm(path);
+      await symlink(target, path);
+    }
+    return (originalLstat as (...values: unknown[]) => Promise<unknown>)(
+      ...args,
+    );
+  };
+  const restore = () => {
+    fs.promises.lstat = originalLstat;
+    syncBuiltinESMExports();
+  };
+  fs.promises.lstat = fakeLstat as typeof fs.promises.lstat;
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(
+      changeMcpFile(path, (text) => {
+        assert.equal(text, originalText);
+        return { text: "replacement", value: "written" };
+      }),
+      (error: unknown) => {
+        if (!(error instanceof McpSymlinkError)) {
+          return false;
+        }
+        const rendered = `${error.name} ${error.message} ${error.stack}`;
+        return (
+          error.message === "MCP file is a symlink" &&
+          !rendered.includes(path) &&
+          !rendered.includes(target) &&
+          !rendered.includes(originalText) &&
+          !rendered.includes(targetText) &&
+          !rendered.includes("replacement") &&
+          !rendered.includes("synthetic-secret-command") &&
+          !rendered.includes("user:pass")
+        );
+      },
+    );
+  } finally {
+    restore();
+  }
+  assert.equal(calls, 3);
   assert.equal(await readlink(path), target);
   assert.equal(await readFile(target, "utf8"), targetText);
   assert.equal((await lstat(path)).isSymbolicLink(), true);

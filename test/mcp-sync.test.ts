@@ -62,6 +62,8 @@ const TestSettingsValue = piSyncPlugin.thingValue(PiSyncSettingsKind, "value", {
   empty: { agentDir: "" },
 });
 let ownershipFailures = 0;
+let ownershipFailureEnabled = false;
+let ownershipReplaceCalls = 0;
 const mcpOnly = defineFacet((host) => {
   const serve = host.serve.bind(host) as (...values: unknown[]) => unknown;
   const syncHost = new Proxy(host, {
@@ -86,8 +88,11 @@ const mcpOnly = defineFacet((host) => {
             return {
               ...implementation,
               replace: async (args: unknown, ctx: unknown) => {
-                if (ownershipFailures > 0) {
-                  ownershipFailures -= 1;
+                ownershipReplaceCalls += 1;
+                if (ownershipFailureEnabled || ownershipFailures > 0) {
+                  if (ownershipFailures > 0) {
+                    ownershipFailures -= 1;
+                  }
                   throw new Error("synthetic ownership detail");
                 }
                 return implementation.replace(args, ctx);
@@ -144,6 +149,8 @@ beforeEach(async () => {
   process.env.PI_CODING_AGENT_DIR = destination;
   reports = [];
   ownershipFailures = 0;
+  ownershipFailureEnabled = false;
+  ownershipReplaceCalls = 0;
   previousConsoleError = console.error;
   console.error = (...args: unknown[]) => {
     reports.push(args.map(String).join(" "));
@@ -881,5 +888,85 @@ it("reports a runtime watcher failure and reattaches", async () => {
     // eslint-disable-next-line require-atomic-updates -- restore the process-wide watch after this controlled run
     fs.watch = originalWatch;
     syncBuiltinESMExports();
+  }
+});
+
+it("reconciles ownership when a watcher fails during rename", async () => {
+  const originalWatch = fs.watch;
+  const originalRename = fs.promises.rename;
+  let failWatcher = true;
+  let emitFailure: (() => void) | undefined;
+  let renameSeen = false;
+  const fakeWatch = (...args: unknown[]) => {
+    if (args[0] === destination && failWatcher) {
+      const watcher = new EventEmitter() as EventEmitter & {
+        close: () => void;
+      };
+      watcher.close = () => {
+        queueMicrotask(() => watcher.emit("close"));
+      };
+      emitFailure = () =>
+        watcher.emit("error", new Error("synthetic watcher detail"));
+      return watcher;
+    }
+    return (originalWatch as (...values: unknown[]) => unknown)(...args);
+  };
+  const fakeRename = async (...args: unknown[]) => {
+    const result = await (
+      originalRename as (...values: unknown[]) => Promise<unknown>
+    )(...args);
+    if (args[1] === path() && !renameSeen) {
+      renameSeen = true;
+      failWatcher = false;
+      const fail = emitFailure;
+      assert.notEqual(fail, undefined);
+      fail!();
+    }
+    return result;
+  };
+  const restore = () => {
+    fs.watch = originalWatch;
+    fs.promises.rename = originalRename;
+    syncBuiltinESMExports();
+  };
+  fs.watch = fakeWatch as typeof fs.watch;
+  fs.promises.rename = fakeRename as typeof fs.promises.rename;
+  syncBuiltinESMExports();
+  ownershipFailureEnabled = true;
+  try {
+    const thing = await make("synthetic", stdio("synthetic-command"));
+    const ownershipReport = await reported(
+      "MCP file changed but ownership is unconfirmed",
+    );
+    assert.match(
+      ownershipReport,
+      /MCP file changed but ownership is unconfirmed/,
+    );
+    assert.match(reports.join("\n"), /MCP destination watcher failed/);
+    assert.equal(renameSeen, true);
+    assert.ok(ownershipReplaceCalls > 0);
+    assert.equal(ownershipReport.includes("synthetic ownership detail"), false);
+    assert.equal(ownershipReport.includes("synthetic watcher detail"), false);
+    const written = await settled(
+      (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+    );
+    assert.equal(written?.mcpServers.synthetic.command, "synthetic-command");
+
+    ownershipFailureEnabled = false;
+    runtime.fire();
+    assert.deepEqual(await settledOwnedNames(destination, ["synthetic"]), [
+      "synthetic",
+    ]);
+    await patch(thing, { transport: stdio("new-command") });
+    const recovered = await settled(
+      (now) => now?.mcpServers?.synthetic?.command === "new-command",
+    );
+    assert.equal(recovered?.mcpServers.synthetic.command, "new-command");
+    assert.deepEqual(await settledOwnedNames(destination, ["synthetic"]), [
+      "synthetic",
+    ]);
+  } finally {
+    ownershipFailureEnabled = false;
+    restore();
   }
 });

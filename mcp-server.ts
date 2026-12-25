@@ -283,9 +283,6 @@ export function serveMcpSync(host: FacetHost<PiRoamPrincipal>): void {
                   );
                   return { text: merge.text, value: merge };
                 });
-                if (watchFailure !== undefined) {
-                  throw watchFailure;
-                }
                 if (result !== undefined) {
                   try {
                     await ownership.replace(
