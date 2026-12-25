@@ -12,7 +12,7 @@ import {
 import { messages } from "./messages.ts";
 import { piSyncPlugin } from "./plugin.ts";
 
-/** The Settings thing's display name in Installation Settings. */
+/** The Settings thing's display name in Plugin Settings. */
 export const SETTINGS_NAME = "Pi sync";
 
 /** The Pi agent directory, or empty to use PI_CODING_AGENT_DIR and then ~/.pi/agent. */

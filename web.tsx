@@ -1,4 +1,4 @@
-// The Pi sync Settings kind's page, discovered by the Installation Settings plugin, plus the plugin's texts.
+// The Pi sync Settings kind's page, discovered by the Plugin Settings plugin, plus the plugin's texts.
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { ComputerIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 

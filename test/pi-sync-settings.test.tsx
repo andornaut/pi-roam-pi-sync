@@ -228,7 +228,7 @@ it("shows a labelled value without an input when a config file keeps the thing",
   assert.deepEqual(on.errors, []);
 });
 
-it("registers the Settings part for the Installation Settings plugin to discover", () => {
+it("registers the Settings part for the Plugin Settings plugin to discover", () => {
   const contributions: [unknown, unknown][] = [];
   const self = {
     contribute: (registry: unknown, value: unknown) => {

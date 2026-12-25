@@ -50,7 +50,7 @@ This is a Pi Roam plugin. `pi install` does not load it into the `pi` CLI.
 
 ## Configuration
 
-Open **Installation Settings** and find **Pi sync**, or open the seeded thing's **Settings** face. **Pi agent directory** chooses where Pi sync writes Pi Roam's model, filter and compaction settings to Pi's `settings.json`, and its Pi-wide MCP servers to Pi's `mcp.json`.
+Open **Plugin Settings** and find **Pi sync**, or open the seeded thing's **Settings** face. **Pi agent directory** chooses where Pi sync writes Pi Roam's model, filter and compaction settings to Pi's `settings.json`, and its Pi-wide MCP servers to Pi's `mcp.json`.
 
 A nonblank directory overrides `PI_CODING_AGENT_DIR`; blank uses that variable, then `~/.pi/agent`. The setting does not reconfigure a running `pi`. Start Pi with `pi --agent-dir <dir>` (or set `PI_CODING_AGENT_DIR`) so it reads the same file. Use an absolute path, `~`, or `~/...` so Pi and Pi Roam cannot resolve a relative path against different working directories.
 

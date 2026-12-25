@@ -1,4 +1,4 @@
-// The Settings part as Installation Settings finds it: registered in ThingPages, listed at its home workspace and drawn
+// The Settings part as Plugin Settings finds it: registered in ThingPages, listed at its home workspace and drawn
 // by ThingPart, with the access of the person who reads it.
 import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
@@ -43,7 +43,7 @@ const CASE = { timeout: 10_000 };
 let page: PageStandIns | undefined;
 afterEach(() => page?.close(context));
 
-/** Every visible workspace's own Settings parts, found as Installation Settings finds them. */
+/** Every visible workspace's own Settings parts, found as Plugin Settings finds them. */
 function Discovered({ readOnly = false }: { readonly readOnly?: boolean }) {
   const places = useRolePlaces(PI_WORKSPACE, {});
   return places.kind === "ready"

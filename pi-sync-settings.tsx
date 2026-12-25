@@ -1,4 +1,4 @@
-// The Pi agent directory field, shared by the thing's Settings face and the Installation Settings app.
+// The Pi agent directory field, shared by the thing's Settings face and the Plugin Settings app.
 import { Field, Input, Stack, Text } from "@earendil-works/elanor-react";
 import {
   ErrorLine,
