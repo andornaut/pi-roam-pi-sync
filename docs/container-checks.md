@@ -10,12 +10,12 @@ The Make/container convention follows `github-config-drift`. Each repository own
 | ------------ | ----------------------------------------------------------------------------------- |
 | `make check` | Static checks, unit and browser tests, markdownlint, ShellCheck and package dry run |
 | `make lint`  | Static checks, markdownlint and ShellCheck                                          |
-| `make test`  | Unit, protocol and browser tests                                                    |
+| `make test`  | Unit and browser tests                                                              |
 | `make build` | Package dry run                                                                     |
 
 ## CI
 
-A suitable prebuilt image exists, so CI runs native commands in that image without building a custom image. Make and CI use the same image references and frozen dependency locks. The aggregate gate installs each image/lock combination once for its checks. Separate CI jobs may repeat setup.
+CI invokes the same Make targets with prebuilt images and frozen dependency locks, without building a custom image. The aggregate gate installs each image/lock combination once for its checks. Separate CI jobs may repeat setup.
 
 | Tool                | Image                         |
 | ------------------- | ----------------------------- |
@@ -26,13 +26,13 @@ A suitable prebuilt image exists, so CI runs native commands in that image witho
 
 ## Isolation
 
-The shared [stock helper](../tests/container/stock) copies selected public source into a read-only bind view, with a writable container copy at `/work`. Git metadata and credential-shaped files are excluded.
+The shared [stock helper](../tests/container/stock) copies selected public source into a read-only bind view. Checks that write use a writable container copy at `/work`; read-only checks mount the bind view there directly. Git metadata and credential-shaped files are excluded.
 
-Checks run as nonroot UID `19001`, with temporary HOME and scratch storage, a read-only root filesystem, dropped capabilities and no privilege escalation. Defaults are four CPUs, 4 GiB memory, bounded processes and `nofile=256:256`. Set `CHECK_CPUS` on runners with fewer than four CPUs. Project resource settings may also adjust memory and scratch sizes. Dependency setup may explicitly enable bridge networking; other invocations default to no network.
+Checks run as nonroot UID `19001`, with temporary HOME and scratch storage, a read-only root filesystem, dropped capabilities and no privilege escalation. Defaults are four CPUs, 4 GiB memory, bounded processes and `nofile=256:256`. Set `CHECK_CPUS` on runners with fewer than four CPUs. Project resource settings may also adjust memory and scratch sizes. The check targets enable bridge networking for Node and Markdownlint containers. Read-only containers force no network, and the helper's default is no network.
 
 Dependency installation uses `npm ci --maxsockets=1` to stay within the default `nofile=256:256` limit. All other isolation settings are unchanged.
 
-Projects write ordinary build outputs. The shared helper also permits an explicit output-directory bind when a project needs files from a container. Artifacts remain in scratch unless an output directory is explicitly supplied.
+Projects write ordinary build outputs. The shared helper also permits an explicit output-directory bind when a project needs files from a container. Without that bind, container artifacts are removed with the container and scratch cleanup.
 
 ## References
 

@@ -24,5 +24,4 @@ GEMINI.md
 /.claude/*
 !/.claude/skills
 
-# Local release archive output
 /dist/
