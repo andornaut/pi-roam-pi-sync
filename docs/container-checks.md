@@ -1,6 +1,6 @@
 # Container checks
 
-The Make/container convention follows `github-config-drift`. Each repository owns its implementation and CI. Native commands may run directly on the host when invoked there, but Make invokes those commands in containers. Test execution remains isolated.
+The Make/container convention follows `github-config-drift`. Each repository owns its implementation and CI. Make invokes every check in filesystem-isolated containers.
 
 ## Commands
 
