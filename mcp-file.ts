@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 
 import { agentDirectory, takeLock } from "./settings-file.ts";
 
-export type McpFileChange<T> = {
+type McpFileChange<T> = {
   readonly text: string | undefined;
   readonly value: T;
 };

@@ -16,7 +16,7 @@ export type McpNote = {
   readonly reason: "sign-in-required" | "transport-conflict";
 };
 
-export type McpMerge = {
+type McpMerge = {
   readonly text: string | undefined;
   readonly ownedNames: readonly string[];
   readonly notes: readonly McpNote[];

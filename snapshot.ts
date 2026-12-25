@@ -11,9 +11,7 @@ import {
 import {
   type Ctx,
   idOf,
-  type KindName,
   type PiRoamPrincipal,
-  ThingsList,
   until,
   withTicks,
   type WorkspaceId,
@@ -29,8 +27,8 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 
-import type { Follow } from "./changes.ts";
-import { PiSyncSettingsKind } from "./contract.ts";
+import { readAgentDir } from "./agent-dir.ts";
+import { type Follow, onlyRow } from "./changes.ts";
 import type { RoamSnapshot, SyncModel } from "./settings.ts";
 
 const TOKENS_PER_KIB = 1024;
@@ -38,43 +36,10 @@ const TOKENS_PER_KIB = 1024;
 type ServerCtx = Ctx<PiRoamPrincipal>;
 
 /** How a snapshot is read: a model provider held by its interface, and the changes of every value noted. */
-export type Reading = {
+type Reading = {
   readonly asProvider: InterfaceHolder<typeof ModelProvider>;
   readonly follow: Follow;
 };
-
-/** The one thing of `kind` in Pi, or none when its plugin is away or it is not the only one. */
-async function onlyRow(
-  kind: { readonly name: KindName },
-  pi: WorkspaceId,
-  follow: Follow,
-  ctx: ServerCtx,
-) {
-  const list = await ctx.get(ThingsList, {
-    workspace: pi,
-    kind: kind.name,
-    from: "here",
-  });
-  const { rows } = await follow(list.list, ctx);
-  return rows.length === 1 ? rows[0] : undefined;
-}
-
-export async function readAgentDir(
-  pi: WorkspaceId,
-  follow: Follow,
-  ctx: ServerCtx,
-) {
-  const row = await onlyRow(PiSyncSettingsKind, pi, follow, ctx);
-  const thing = row === undefined ? undefined : idOf(PiSyncSettingsKind, row);
-  if (thing === undefined) {
-    return undefined;
-  }
-  const read = withTicks(
-    await ctx.get(PiSyncSettingsKind.contract, { workspace: pi, thing }),
-    "read",
-  );
-  return read === undefined ? undefined : await follow(read.agentDir, ctx);
-}
 
 async function readDefaultModel(
   pi: WorkspaceId,

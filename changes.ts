@@ -6,8 +6,13 @@ import { basename, dirname } from "node:path";
 import {
   awaitWithContext,
   type Context,
+  type Ctx,
+  type KindName,
   type NativeWatchable,
+  type PiRoamPrincipal,
+  ThingsList,
   type Watchable,
+  type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 
 /** Reads a value now, and notes that a later change of it matters. */
@@ -15,6 +20,22 @@ export type Follow = <T>(
   source: Watchable<T> | NativeWatchable<T>,
   ctx: Context,
 ) => Promise<T>;
+
+/** The one thing of `kind` in Pi, or none when its plugin is away or it is not the only one. */
+export async function onlyRow(
+  kind: { readonly name: KindName },
+  pi: WorkspaceId,
+  follow: Follow,
+  ctx: Ctx<PiRoamPrincipal>,
+) {
+  const list = await ctx.get(ThingsList, {
+    workspace: pi,
+    kind: kind.name,
+    from: "here",
+  });
+  const { rows } = await follow(list.list, ctx);
+  return rows.length === 1 ? rows[0] : undefined;
+}
 
 /** A `Follow`, and `changed`, which settles at the first change of anything it read. */
 export function followed(): {

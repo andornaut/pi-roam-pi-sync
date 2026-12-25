@@ -18,11 +18,11 @@ import {
   Things,
 } from "@earendil-works/pi-roam/v1/server";
 
+import { readAgentDir } from "./agent-dir.ts";
 import type { Follow } from "./changes.ts";
 import { type RoamMcpServer, transportHasCredentials } from "./mcp-settings.ts";
-import { readAgentDir } from "./snapshot.ts";
 
-export type McpSnapshot = {
+type McpSnapshot = {
   readonly servers: readonly RoamMcpServer[];
   readonly agentDir: string | undefined;
   readonly generation: number;
