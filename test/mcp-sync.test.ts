@@ -577,17 +577,24 @@ it("recovers through a retained attachment after an attach failure", async () =>
   assert.equal(recovered?.mcpServers.synthetic.command, "new-command");
 });
 
-it("follows a valid alias and refuses an invalid destination name", async () => {
+it("reports an invalid destination name and refuses the whole snapshot", async () => {
   const thing = await make("friendly name", stdio("synthetic-command"));
+  await make("valid", stdio("valid-command"));
+  const report = await reported("friendly name");
+  assert.match(report, /invalid destination name/);
+  assert.equal(report.includes("synthetic-command"), false);
+  assert.equal(report.includes("valid-command"), false);
   await delay(400);
   await assert.rejects(stat(path()), { code: "ENOENT" });
 
   await patch(thing, { alias: "friendly-name" });
   const written = await settled(
     (now) =>
-      now?.mcpServers?.["friendly-name"]?.command === "synthetic-command",
+      now?.mcpServers?.["friendly-name"]?.command === "synthetic-command" &&
+      now?.mcpServers?.valid?.command === "valid-command",
   );
   assert.equal(written?.mcpServers["friendly-name"].enabled, true);
+  assert.equal(written?.mcpServers.valid.enabled, true);
 });
 
 it("does not apply ownership from another agent directory", async () => {

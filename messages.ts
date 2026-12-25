@@ -12,9 +12,14 @@ export const messages = piSyncPlugin.messages({
     agentDirLabel: "Pi agent directory",
     agentDirHelp:
       "Overrides PI_CODING_AGENT_DIR; blank uses it, then ~/.pi/agent. " +
-      "Start Pi with pi --agent-dir <dir> to read these files. Use an absolute path or ~/",
-    agentDirRelative: "Use an absolute path or one that starts with ~/",
+      "Start Pi with pi --agent-dir <dir> to read these files. " +
+      "Use an absolute path, ~, or ~/... (for example, ~/agent).",
+    agentDirRelative: "Use an absolute path, ~, or ~/...",
     agentDirDefault: "PI_CODING_AGENT_DIR or ~/.pi/agent",
     agentDirPlaceholder: "~/.pi/agent",
+    save: "Save",
+    savePending: "Saving...",
+    saveSuccess: "Saved",
+    saveError: "Not saved",
   },
 });

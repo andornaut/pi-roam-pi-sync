@@ -19,7 +19,7 @@ import { followed, watchFile } from "./changes.ts";
 import { changeMcpFile, McpFileError, mcpPath } from "./mcp-file.ts";
 import { McpOwnershipStore, serveMcpOwnership } from "./mcp-ownership.ts";
 import { McpFormatError, type McpNote, mergeMcpFile } from "./mcp-settings.ts";
-import { readMcpSnapshot } from "./mcp-source.ts";
+import { InvalidMcpNameError, readMcpSnapshot } from "./mcp-source.ts";
 import { piSyncPlugin } from "./plugin.ts";
 
 const SETTLE_MS = 250;
@@ -48,6 +48,13 @@ function noteIssue(note: McpNote): Issue {
 }
 
 function errorIssue(error: unknown): Issue {
+  if (error instanceof InvalidMcpNameError) {
+    return {
+      key: `invalid-name:${error.serverName}`,
+      message: `andornaut.pi-sync: MCP server ${error.serverName} has an invalid destination name; nothing was written`,
+      reason: "invalid MCP destination name",
+    };
+  }
   if (error instanceof McpFormatError) {
     return {
       key: "malformed",

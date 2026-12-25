@@ -19,7 +19,7 @@ export function checkedAgentDir(agentDir: string): string {
   }
   throw new PluginError(
     piSyncPlugin.id("relative-agent-dir"),
-    "pi-sync: the Pi agent directory must be absolute or start with ~/",
+    "pi-sync: the Pi agent directory must be an absolute path, ~, or ~/...",
     { message: messages.message("agentDirRelative") },
   );
 }

@@ -46,6 +46,17 @@ type FileReport = Awaited<
 /** Pi's mcp.json server-key alphabet; an invalid alias fails the whole snapshot closed. */
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 
+/** An invalid destination name, retained only as a server name for a fixed-reason report. */
+export class InvalidMcpNameError extends Error {
+  readonly serverName: string;
+
+  constructor(serverName: string) {
+    super("invalid MCP destination name");
+    this.name = "InvalidMcpNameError";
+    this.serverName = serverName;
+  }
+}
+
 function completeReport(report: FileReport | undefined): boolean {
   return (
     report !== undefined &&
@@ -151,7 +162,7 @@ export async function readMcpSnapshot({
       const source = await follow(read.source, ctx);
       const name = alias || row.name;
       if (!SERVER_NAME.test(name)) {
-        return undefined;
+        throw new InvalidMcpNameError(name);
       }
       const namespace = mcpNamespace(name);
       if (namespaces.has(namespace)) {
@@ -176,7 +187,10 @@ export async function readMcpSnapshot({
       return undefined;
     }
     return { servers, agentDir, generation };
-  } catch {
+  } catch (error) {
+    if (error instanceof InvalidMcpNameError) {
+      throw error;
+    }
     return undefined;
   }
 }

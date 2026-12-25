@@ -145,6 +145,8 @@ const place = (workspace: WorkspaceId) =>
   document.querySelector<HTMLElement>(`[data-place="${workspace}"]`);
 const field = () =>
   document.querySelector<HTMLInputElement>("input[data-agent-dir]");
+const saveButton = () =>
+  document.querySelector<HTMLButtonElement>("button[data-pi-sync-save]");
 /** Whether the input is there: a failed assertion on the element itself prints the whole page. */
 const editable = () => field() !== null;
 const shown = () =>
@@ -165,6 +167,8 @@ it(
     await on.user.clear(field()!);
     await on.user.type(field()!, "~/agent");
     await on.user.tab();
+    assert.deepEqual(configures(on), []);
+    await on.user.click(saveButton()!);
     await waitFor(() => assert.equal(agentDir.value, "~/agent"));
     assert.deepEqual(configures(on), [{ agentDir: "~/agent" }]);
     assert.deepEqual(on.errors, []);
@@ -194,21 +198,23 @@ it(
     await on.user.clear(field()!);
     await on.user.type(field()!, "relative/agent");
     await on.user.tab();
-    await on.screen.findByText(
-      "Use an absolute path or one that starts with ~/",
-    );
+    assert.deepEqual(configures(on), []);
+    assert.equal(field()?.value, "relative/agent");
+    await on.user.click(saveButton()!);
+    await on.screen.findByText("Use an absolute path, ~, or ~/...");
     assert.equal(field()?.value, "relative/agent");
     assert.equal(agentDir.value, "/srv/pi");
+    await on.screen.findByText("Not saved");
 
     await on.user.clear(field()!);
     await on.user.type(field()!, "/srv/other");
     await on.user.tab();
+    assert.deepEqual(configures(on), [{ agentDir: "relative/agent" }]);
+    await on.user.click(saveButton()!);
     await waitFor(() => assert.equal(agentDir.value, "/srv/other"));
     await waitFor(() =>
       assert.equal(
-        on.screen.queryByText(
-          "Use an absolute path or one that starts with ~/",
-        ) === null,
+        on.screen.queryByText("Use an absolute path, ~, or ~/...") === null,
         true,
       ),
     );
