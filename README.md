@@ -15,7 +15,7 @@ The plugin syncs on events, with no polling timer, and changes Pi's files only w
 - **A synced setting, the model catalog, an MCP thing or its runtime config changes in Pi Roam.**
 - **Pi's `settings.json` or `mcp.json` changes**, so a synced value changed in Pi is put back.
 
-Starting `pi` needs no sync of its own: while Pi Roam runs, the files are already current when `pi` reads them. A change made while Pi Roam is stopped is corrected when it next starts. Only a failed settings sync is retried on a timer, after a minute; MCP sync waits for the next relevant event.
+Starting `pi` needs no sync of its own: while Pi Roam runs, the files are already current when `pi` reads them. A change made while Pi Roam is stopped is corrected when it next starts. Settings snapshot read failures, watcher failures, and other errors that escape the round are retried after a minute. Settings file write failures are caught and reported inside the round and wait for the next relevant event; MCP sync waits for the next relevant event.
 
 | Pi setting                                                | Source in Pi Roam                                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -66,7 +66,7 @@ A running `pi` session keeps the settings and connections it started with; resta
 
 The plugin reads the session defaults, the model catalog, the model filters, the compaction thresholds, its configured agent directory, and the public names, aliases, transports and sign-in state of Pi-wide MCP things. It does not read `auth.json`, `mcp-auth.json` or Pi Roam's credential stores, read message content, or make network requests of its own. Transport values stay in memory and are never included in reports or errors; reports use fixed reasons and server names only.
 
-In Pi it reads and writes only `settings.json` and `mcp.json` in the selected agent directory, under the lock that Pi itself takes. MCP changes are re-read under that lock and written through a same-directory temporary file and rename, preserving the existing mode. Instruction files, sessions and auth files are not touched. Pi-only MCP servers and fields are retained opaquely, and Pi Roam-held credentials are not exported. Durable ownership records contain only a non-secret revision, agent-directory keys and server names, never entry values; ownership in one directory never authorizes deletion in another.
+In Pi it reads and writes only `settings.json` and `mcp.json` in the selected agent directory, under the lock that Pi itself takes. MCP changes are re-read under that lock and written through a same-directory temporary file and rename, preserving the existing mode. The sync rejects a final-component `mcp.json` symlink without reading or replacing it. A completed file write followed by an ownership-store failure is reported as ownership unconfirmed. Instruction files, sessions and auth files are not touched. Pi-only MCP servers and fields are retained opaquely, and Pi Roam-held credentials are not exported. Durable ownership records contain only a non-secret revision, agent-directory keys and server names, never entry values; ownership in one directory never authorizes deletion in another.
 
 ## Limitations
 
