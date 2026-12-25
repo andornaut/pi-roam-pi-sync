@@ -3,6 +3,6 @@
   "name": "andornaut.pi-sync",
   "version": "0.1.0",
   "title": "Pi sync",
-  "description": "Mirror Pi Roam's default model, filtered model list, compaction limits and MCP servers into the pi CLI's settings.",
+  "description": "Pi Roam plugin that mirrors model, filter, compaction and MCP server settings into the pi CLI.",
   "requires": ["pi.mcp", "pi.providers", "pi.sessions"]
 }

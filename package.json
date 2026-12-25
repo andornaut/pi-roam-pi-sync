@@ -1,8 +1,9 @@
 {
   "name": "@andornaut/pi-roam-pi-sync",
   "version": "0.1.0",
-  "description": "Mirror Pi Roam's model, filter, compaction and Pi-wide MCP server settings into the pi CLI.",
+  "description": "Pi Roam plugin that mirrors model, filter, compaction and MCP server settings into the pi CLI.",
   "license": "MIT",
+  "author": "andornaut",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/andornaut/pi-roam-pi-sync.git"
@@ -12,12 +13,16 @@
   },
   "homepage": "https://github.com/andornaut/pi-roam-pi-sync#readme",
   "keywords": [
-    "mcp",
+    "pi-package",
     "pi-roam",
-    "plugin",
+    "pi-roam-plugin",
+    "mcp",
     "settings",
     "sync"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "exports": {
     "./contract": "./contract.ts"

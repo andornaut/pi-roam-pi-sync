@@ -3,9 +3,11 @@
 [![Test](https://github.com/andornaut/pi-roam-pi-sync/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/andornaut/pi-roam-pi-sync/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/license/MIT)
 
-Mirror Pi Roam's settings and enabled Pi-wide MCP server things into the `pi` CLI, covering model choice, filtering, compaction and MCP transports. This does not make Pi Roam plugins and Pi CLI extensions—or their full abilities—identical. The sync is one way, from Pi Roam to Pi.
+Pi Roam plugin that mirrors model, filter, compaction and MCP server settings into the pi CLI.
 
 ## Features
+
+The sync is one way, from Pi Roam to Pi. It does not make Pi Roam plugins and Pi CLI extensions, or their full abilities, identical.
 
 The plugin syncs on events, with no polling timer, and changes Pi's files only when they differ:
 
@@ -27,7 +29,6 @@ Starting `pi` needs no sync of its own: while Pi Roam runs, the files are alread
 - MCP writes are atomic and preserve the file mode (`0600` for a new file). A new sign-in-dependent server is skipped with a value-free report rather than exporting Pi Roam's credentials.
 - Without the model filter or compaction plugin, its setting in Pi is left as it is. An empty filtered list is not written, because Pi reads it as every model.
 - Pi compacts only while blocking, so it starts at Pi Roam's **background** target: `reserveTokens` is the context window minus that target.
-- A running `pi` session keeps the settings it started with.
 
 ## Requirements
 
@@ -37,7 +38,7 @@ Starting `pi` needs no sync of its own: while Pi Roam runs, the files are alread
 
 ## Installation
 
-With Pi Roam running, install the plugin from this repository. The command asks for confirmation; noninteractive use requires `--yes`:
+With Pi Roam running, install the plugin. The command asks for confirmation; noninteractive use requires `--yes`:
 
 ```bash
 pi-roam plugin install git:github.com/andornaut/pi-roam-pi-sync
@@ -45,7 +46,7 @@ pi-roam plugin install git:github.com/andornaut/pi-roam-pi-sync
 
 Restart Pi Roam if the Plugins page requests it. A foreground server started with `pi-roam server` must be restarted by its operator.
 
-To stop the sync, turn the plugin off or uninstall it. The last written values stay in Pi's `settings.json` and `mcp.json`.
+This is a Pi Roam plugin. `pi install` does not load it into the `pi` CLI.
 
 ## Configuration
 
@@ -54,6 +55,12 @@ Open **Installation Settings** and find **Pi sync**, or open the seeded thing's 
 A nonblank directory overrides `PI_CODING_AGENT_DIR`; blank uses that variable, then `~/.pi/agent`. The setting does not reconfigure a running `pi`. Start Pi with `pi --agent-dir <dir>` (or set `PI_CODING_AGENT_DIR`) so it reads the same file. Use an absolute path or a leading `~/` so Pi and Pi Roam cannot resolve a relative path against different working directories.
 
 For `settings.json`, if the file is missing, nothing is written; start `pi` once to create it. A missing `mcp.json` is created only when there is a complete server snapshot to write, with mode `0600`; its folder must already exist. An unconfirmed empty source snapshot never creates, overwrites or deletes an MCP file.
+
+## Usage
+
+To stop the sync, turn the plugin off or uninstall it. The last written values stay in Pi's `settings.json` and `mcp.json`.
+
+A running `pi` session keeps the settings and connections it started with; restart it to pick up changes.
 
 ## Privacy and safety
 
@@ -69,7 +76,6 @@ In Pi it reads and writes only `settings.json` and `mcp.json` in the selected ag
 - Pi Roam plugins and Pi CLI extensions are different plugin systems with different APIs and trust boundaries. This plugin does not install, remove, enable, disable or mirror either ecosystem; matching MCP names and connection states do not imply matching plugin abilities.
 - A first-run name/transport conflict is left unchanged and reported. Ownership is tracked separately for each agent directory. An initial or otherwise unconfirmed empty source list is not a deletion signal; a complete empty list after a confirmed nonempty, owned snapshot can retire the last sync-owned entry.
 - A newly discovered sign-in-dependent server is skipped. An exact existing Pi entry can be adopted without reading its auth files, preserving its Pi-side fields.
-- A running `pi` session keeps the settings and connections it started with; restart it to pick up changes.
 
 ## Developing
 
@@ -80,6 +86,13 @@ make check  # Static checks, all tests, markdownlint, ShellCheck and package dry
 make lint   # Static checks, markdownlint and ShellCheck
 make test   # Unit and browser tests
 make build  # Package dry run
+```
+
+To install from a local checkout:
+
+```bash
+npm install --ignore-scripts
+pi-roam plugin install .
 ```
 
 `package.json` pins the two plugins whose rules this one reuses to a commit. Raise both pins when those rules change.
