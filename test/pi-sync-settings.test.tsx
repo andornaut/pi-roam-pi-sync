@@ -19,6 +19,7 @@ import { PreferenceSections } from "@earendil-works/pi-roam/v1/web/preferences";
 import { waitFor } from "@testing-library/dom";
 import type { ReactNode } from "react";
 
+import { checkedAgentDir } from "../agent-dir.ts";
 import { PiSyncSettingsKind } from "../contract.ts";
 import { PiSyncSettingsForm, SETTINGS_READ } from "../pi-sync-settings.tsx";
 import { piSyncPlugin } from "../plugin.ts";
@@ -32,15 +33,65 @@ const NO_ROUTE = {
   go: () => {},
   replace: () => {},
 };
+const CASE = { timeout: 10_000 };
+
+type Configure = (change: {
+  agentDir?: string;
+}) => Promise<{ agentDir: string }>;
+
+type DeferredWrite = {
+  value: string;
+  completed: boolean;
+  release: () => void;
+  settled: Promise<true>;
+};
+
+const cleanupWrites: DeferredWrite[] = [];
+
+function deferredConfigures(
+  agentDir: ReturnType<typeof standInValue<string>>,
+  pending: DeferredWrite[],
+): Configure {
+  return (change) => {
+    const gate = Promise.withResolvers<true>();
+    const entry: DeferredWrite = {
+      value: change.agentDir!,
+      completed: false,
+      release: () => gate.resolve(true),
+      settled: gate.promise.then(() => {
+        agentDir.set(entry.value);
+        entry.completed = true;
+        return true;
+      }),
+    };
+    pending.push(entry);
+    cleanupWrites.push(entry);
+    return entry.settled.then(() => ({ agentDir: agentDir.value }));
+  };
+}
+
+async function releaseAll(pending: DeferredWrite[], index = 0): Promise<void> {
+  if (index >= pending.length) {
+    return undefined;
+  }
+  pending[index]!.release();
+  await pending[index]!.settled;
+  return releaseAll(pending, index + 1);
+}
 
 let page: PageStandIns | undefined;
-afterEach(() => page?.close(context));
+afterEach(async () => {
+  await releaseAll(cleanupWrites);
+  cleanupWrites.splice(0);
+  await page?.close(context);
+});
 
 /** The form with its stand-in value and the signed-in person's ticks on the Settings thing. */
 async function opened(
   node: ReactNode,
   agentDir: ReturnType<typeof standInValue<string>>,
   ticks: readonly string[] = ["read", "edit"],
+  configureImpl?: Configure,
 ): Promise<PageStandIns> {
   page = await pageStandIns(
     {
@@ -58,12 +109,20 @@ async function opened(
           },
         ],
       },
+      facets: [{ name: piSyncPlugin.name, facet: web }],
       serve: [
         standIn(PiSyncSettingsKind, ({ self }) => ({
           agentDir: () => agentDir.watch(self),
           configure: async (change) => {
-            if (change.agentDir !== undefined) {
-              agentDir.set(change.agentDir);
+            const checked =
+              change.agentDir === undefined
+                ? undefined
+                : checkedAgentDir(change.agentDir);
+            if (configureImpl !== undefined) {
+              return configureImpl({ agentDir: checked });
+            }
+            if (checked !== undefined) {
+              agentDir.set(checked);
             }
             return { agentDir: agentDir.value };
           },
@@ -108,6 +167,8 @@ it("writes the edited directory on blur and trims its surrounding whitespace", a
   await waitFor(() => assert.equal(field()?.value, ""));
 
   await on.user.type(field()!, "  /tmp/pi-agent  ");
+  assert.deepEqual(configures(on), []);
+  assert.equal(agentDir.value, "");
   await on.user.tab();
   await waitFor(() =>
     assert.deepEqual(configures(on), [{ agentDir: "/tmp/pi-agent" }]),
@@ -133,8 +194,13 @@ it("shows a labelled value without an input when Edit is not granted", async () 
   const on = await opened(<Settings />, standInValue<string>("/tmp/pi-agent"), [
     "read",
   ]);
-  await on.screen.findByText("Pi agent directory");
-  await on.screen.findByText("/tmp/pi-agent");
+  const label = await on.screen.findByText("Pi agent directory");
+  const description = await on.screen.findByText(
+    /Overrides PI_CODING_AGENT_DIR/,
+  );
+  const value = document.querySelector("[data-agent-dir]")!;
+  assert.equal(value.parentElement, label.parentElement);
+  assert.equal(value.parentElement, description.parentElement);
   assert.equal(field(), null);
   assert.deepEqual(configures(on), []);
   assert.deepEqual(on.errors, []);
@@ -150,8 +216,13 @@ it("shows a labelled value without an input when a config file keeps the thing",
     "read",
     "edit",
   ]);
-  await on.screen.findByText("Pi agent directory");
-  await on.screen.findByText("PI_CODING_AGENT_DIR or ~/.pi/agent");
+  const label = await on.screen.findByText("Pi agent directory");
+  const description = await on.screen.findByText(
+    /Overrides PI_CODING_AGENT_DIR/,
+  );
+  const value = document.querySelector("[data-agent-dir]")!;
+  assert.equal(value.parentElement, label.parentElement);
+  assert.equal(value.parentElement, description.parentElement);
   assert.equal(field(), null);
   assert.deepEqual(configures(on), []);
   assert.deepEqual(on.errors, []);
@@ -177,3 +248,140 @@ it("registers the Settings part for the Installation Settings plugin to discover
     false,
   );
 });
+
+it(
+  "uses Field label and description semantics without Save or a Fieldset",
+  CASE,
+  async () => {
+    const on = await opened(<Settings />, standInValue<string>("/tmp/first"));
+    await waitFor(() => assert.notEqual(field(), null));
+    const input = field()!;
+    const label = await on.screen.findByText("Pi agent directory");
+    const description = await on.screen.findByText(
+      /Overrides PI_CODING_AGENT_DIR/,
+    );
+
+    assert.equal(label.tagName, "LABEL");
+    assert.equal(description.tagName, "P");
+    assert.equal(input.getAttribute("aria-labelledby"), label.id);
+    assert.equal(input.getAttribute("aria-label"), "Pi agent directory");
+    assert.equal(input.getAttribute("placeholder"), "~/.pi/agent");
+    assert.ok(
+      input
+        .getAttribute("aria-describedby")
+        ?.split(" ")
+        .includes(description.id),
+    );
+    assert.equal(on.screen.queryByRole("button", { name: /save/i }), null);
+    assert.equal(document.querySelector("fieldset"), null);
+    assert.deepEqual(on.errors, []);
+  },
+);
+
+it("keeps a rejected draft and shows endpoint validation", CASE, async () => {
+  const agentDir = standInValue<string>("/tmp/first");
+  const on = await opened(<Settings />, agentDir);
+  await waitFor(() => assert.equal(field()?.value, "/tmp/first"));
+
+  await on.user.clear(field()!);
+  await on.user.type(field()!, "relative/agent");
+  assert.deepEqual(configures(on), []);
+  assert.equal(agentDir.value, "/tmp/first");
+  await on.user.tab();
+  await on.screen.findByText("Use an absolute path or one that starts with ~/");
+  assert.equal(field()?.value, "relative/agent");
+  assert.equal(agentDir.value, "/tmp/first");
+  assert.deepEqual(configures(on), [{ agentDir: "relative/agent" }]);
+
+  await on.user.clear(field()!);
+  await on.user.type(field()!, "/tmp/second");
+  await on.user.tab();
+  await waitFor(() => assert.equal(agentDir.value, "/tmp/second"));
+  await waitFor(() =>
+    assert.equal(
+      on.screen.queryByText("Use an absolute path or one that starts with ~/"),
+      null,
+    ),
+  );
+  assert.equal(field()?.value, "/tmp/second");
+  assert.deepEqual(on.errors, []);
+});
+
+it(
+  "does not duplicate an unchanged blur while a write is pending",
+  CASE,
+  async () => {
+    const agentDir = standInValue<string>("/tmp/first");
+    const pending: DeferredWrite[] = [];
+    const on = await opened(
+      <Settings />,
+      agentDir,
+      ["read", "edit"],
+      deferredConfigures(agentDir, pending),
+    );
+    await waitFor(() => assert.equal(field()?.value, "/tmp/first"));
+
+    await on.user.clear(field()!);
+    await on.user.type(field()!, "/tmp/second");
+    await on.user.tab();
+    await waitFor(() => assert.equal(pending.length, 1));
+    await on.user.click(field()!);
+    await on.user.tab();
+
+    assert.equal(pending.length, 1);
+    assert.deepEqual(configures(on), [{ agentDir: "/tmp/second" }]);
+    assert.equal(field()?.value, "/tmp/second");
+    pending[0]!.release();
+    await waitFor(() => assert.equal(pending[0]!.completed, true));
+    assert.equal(agentDir.value, "/tmp/second");
+    assert.deepEqual(configures(on), [{ agentDir: "/tmp/second" }]);
+    assert.deepEqual(on.errors, []);
+  },
+);
+
+it(
+  "serializes blur writes and preserves the newest draft and stored value",
+  CASE,
+  async () => {
+    const agentDir = standInValue<string>("/tmp/first");
+    const pending: DeferredWrite[] = [];
+    const on = await opened(
+      <Settings />,
+      agentDir,
+      ["read", "edit"],
+      deferredConfigures(agentDir, pending),
+    );
+    await waitFor(() => assert.equal(field()?.value, "/tmp/first"));
+
+    await on.user.clear(field()!);
+    await on.user.type(field()!, "/tmp/older");
+    await on.user.tab();
+    await waitFor(() => assert.equal(pending.length, 1));
+    await on.user.clear(field()!);
+    await on.user.type(field()!, "/tmp/newer");
+    await on.user.tab();
+
+    assert.equal(pending.length, 1);
+    assert.deepEqual(configures(on), [{ agentDir: "/tmp/older" }]);
+    assert.equal(field()?.value, "/tmp/newer");
+    pending[0]!.release();
+    await waitFor(() => assert.equal(pending.length, 2));
+    assert.equal(pending[0]!.completed, true);
+    assert.deepEqual(configures(on), [
+      { agentDir: "/tmp/older" },
+      { agentDir: "/tmp/newer" },
+    ]);
+    assert.equal(agentDir.value, "/tmp/older");
+    assert.equal(field()?.value, "/tmp/newer");
+
+    pending[1]!.release();
+    await waitFor(() => assert.equal(pending[1]!.completed, true));
+    await waitFor(() => assert.equal(agentDir.value, "/tmp/newer"));
+    assert.deepEqual(configures(on), [
+      { agentDir: "/tmp/older" },
+      { agentDir: "/tmp/newer" },
+    ]);
+    assert.equal(field()?.value, "/tmp/newer");
+    assert.deepEqual(on.errors, []);
+  },
+);
