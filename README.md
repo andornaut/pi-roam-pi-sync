@@ -41,7 +41,7 @@ Starting `pi` needs no sync of its own: while Pi Roam runs, the files are alread
 With Pi Roam running, install the plugin. The command asks for confirmation; noninteractive use requires `--yes`:
 
 ```bash
-pi-roam plugin install git:github.com/andornaut/pi-roam-pi-sync
+pi-roam plugin install npm:@andornaut/pi-roam-pi-sync
 ```
 
 Restart Pi Roam if the Plugins page requests it. A foreground server started with `pi-roam server` must be restarted by its operator.
@@ -79,7 +79,7 @@ In Pi it reads and writes only `settings.json` and `mcp.json` in the selected ag
 
 ## Developing
 
-Requires Node.js `26.15.1` or later, Make, Bash, Git, GNU coreutils/findutils and Docker. CI uses Docker `29.10.2`. Container checks follow the [container check contract](./docs/container-checks.md).
+Requires Node.js `26.15.1` or later, GNU Make, Bash, Git, GNU coreutils/findutils, POSIX awk and Docker. CI uses Docker `29.10.2`. Container checks follow the [container check contract](./docs/container-checks.md).
 
 ```bash
 make check  # Static checks, all tests, markdownlint, ShellCheck and package dry run
@@ -95,7 +95,7 @@ npm install --ignore-scripts
 pi-roam plugin install .
 ```
 
-`package.json` pins the two plugins whose rules this one reuses to a commit. Raise both pins when those rules change.
+`package.json` pins the two plugins whose rules this one reuses to an exact version. Raise both pins when those rules change.
 
 ## License
 

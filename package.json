@@ -38,8 +38,8 @@
     "node": ">=26.15.1"
   },
   "dependencies": {
-    "@andornaut/pi-roam-context-autocompact": "https://codeload.github.com/andornaut/pi-roam-context-autocompact/tar.gz/b4cfde01823287ae78261a1842158d9d51def6d8",
-    "@andornaut/pi-roam-model-filter": "https://codeload.github.com/andornaut/pi-roam-model-filter/tar.gz/64e1203616707cddeefd22fbefb7d3deb1c75ac6"
+    "@andornaut/pi-roam-context-autocompact": "0.1.0",
+    "@andornaut/pi-roam-model-filter": "0.1.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-roam": "^1.11.0"
