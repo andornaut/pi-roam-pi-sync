@@ -213,7 +213,7 @@ export function fixtureRuntime() {
   let generation = 1;
   let current = true;
   let attachEnabled = true;
-  let result: Awaited<ReturnType<ServerConfig["check"]>> = {
+  let result: Awaited<ReturnType<ServerConfig["check"]>> | Error = {
     files: [cleanReport()],
     checked: true,
   };
@@ -247,7 +247,12 @@ export function fixtureRuntime() {
           },
         };
       },
-    check: async () => result,
+    check: async () => {
+      if (result instanceof Error) {
+        throw result;
+      }
+      return result;
+    },
     current: (name: string, at: number) =>
       name === "mcp.json"
         ? current && at === generation
@@ -289,7 +294,7 @@ export function fixtureRuntime() {
       current = value;
       fire();
     },
-    setCheck: (next: Awaited<ReturnType<ServerConfig["check"]>>) => {
+    setCheck: (next: Awaited<ReturnType<ServerConfig["check"]>> | Error) => {
       result = next;
       fire();
     },

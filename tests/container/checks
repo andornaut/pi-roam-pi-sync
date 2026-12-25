@@ -9,6 +9,7 @@ if [ "$action" = check ] || [ "$action" = lint ]; then
     for script in tests/container/checks tests/container/markdown; do
         sh -n "$script"
     done
+    bash -ec 'source tests/container/stock; excluded auth.json; excluded mcp-auth.json; excluded nested/auth.json; excluded nested/mcp-auth.json; ! excluded package.json'
 fi
 npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1 >&2
 if [ "$action" = check ] || [ "$action" = lint ]; then

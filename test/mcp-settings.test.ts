@@ -175,6 +175,29 @@ it("treats credentials in an address as sign-in-dependent without retaining the 
   assert.equal(JSON.stringify(result).includes("user:pass"), false);
 });
 
+it("keeps an owned entry when its changed transport carries credentials", () => {
+  const before = file({
+    same: { url: "https://synthetic.invalid/old", timeout: 600 },
+  });
+  const result = mergeMcpFile(
+    before,
+    [
+      {
+        name: "same",
+        transport: http("https://user:pass@synthetic.invalid/new"),
+        needsSignIn: false,
+      },
+    ],
+    ["same"],
+  );
+  assert.equal(result.text, undefined);
+  assert.deepEqual(result.ownedNames, ["same"]);
+  assert.deepEqual(result.notes, [
+    { name: "same", reason: "transport-conflict" },
+  ]);
+  assert.equal(JSON.stringify(result).includes("user:pass"), false);
+});
+
 it("returns no text for an unchanged file and rejects malformed JSON value-free", () => {
   const unchanged = mergeMcpFile(
     file({ same: { command: "synthetic-command", args: [], enabled: true } }),

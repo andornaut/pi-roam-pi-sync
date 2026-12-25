@@ -188,10 +188,13 @@ export async function readMcpSnapshot({
     }
     return { servers, agentDir, generation };
   } catch (error) {
+    if (ctx.abortSignal?.aborted === true) {
+      return undefined;
+    }
     if (error instanceof InvalidMcpNameError) {
       throw error;
     }
-    return undefined;
+    throw new Error("MCP read failed");
   }
 }
 /* eslint-enable no-await-in-loop */

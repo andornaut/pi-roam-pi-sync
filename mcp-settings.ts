@@ -209,6 +209,15 @@ export function mergeMcpFile(
     }
 
     const matches = transportMatches(existing, server.transport);
+    if (
+      owned.has(server.name) &&
+      !matches &&
+      transportHasCredentials(server.transport)
+    ) {
+      notes.push({ name: server.name, reason: "transport-conflict" });
+      nextOwned.add(server.name);
+      continue;
+    }
     if (!owned.has(server.name) && !matches) {
       notes.push({ name: server.name, reason: "transport-conflict" });
       continue;

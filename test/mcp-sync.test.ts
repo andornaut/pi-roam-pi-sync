@@ -38,6 +38,7 @@ import {
 import { PiSyncSettingsKind, PiSyncSettingsValue } from "../contract.ts";
 import { McpOwnershipStore } from "../mcp-ownership.ts";
 import { serveMcpSync } from "../mcp-server.ts";
+import { type McpReading, readMcpSnapshot } from "../mcp-source.ts";
 import { piSyncPlugin } from "../plugin.ts";
 import {
   cleanReport,
@@ -442,6 +443,34 @@ for (const mode of [
     assert.equal(written?.mcpServers.synthetic.enabled, true);
   });
 }
+
+it("returns no snapshot when an aborted read fails", async () => {
+  const controller = new AbortController();
+  const reading = await readMcpSnapshot({
+    ctx: { abortSignal: controller.signal },
+    follow: async () => {
+      controller.abort();
+      throw new Error("synthetic abort detail");
+    },
+  } as unknown as McpReading);
+  assert.equal(reading, undefined);
+});
+
+it("reports an unexpected config read failure value-free and recovers", async () => {
+  runtime.setCheck(new Error("synthetic read detail"));
+  await make("synthetic", stdio("synthetic-command"));
+  const report = await reportedFailure();
+  assert.match(report, /MCP settings could not be read/);
+  assert.equal(report.includes("synthetic read detail"), false);
+  assert.equal(report.includes("synthetic-command"), false);
+  await assert.rejects(stat(path()), { code: "ENOENT" });
+
+  runtime.setCheck({ files: [cleanReportForTest("clean")], checked: true });
+  const written = await settled(
+    (now) => now?.mcpServers?.synthetic?.command === "synthetic-command",
+  );
+  assert.equal(written?.mcpServers.synthetic.enabled, true);
+});
 
 it("keeps a malformed destination unchanged and recovers when Pi fixes it", async () => {
   await writeFile(path(), "{not-json");
