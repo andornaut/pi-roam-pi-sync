@@ -1,0 +1,54 @@
+name: Publish
+
+# Publish the version a pushed tag names.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+# A published version cannot be replaced, so runs for one tag never overlap.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    name: Publish
+    needs: test
+    runs-on: ubuntu-latest
+    # A job still going at ten minutes has hung rather than failed; the default cap is six hours.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # npm trusted publishing exchanges this identity for a short-lived credential.
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.24.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check the tag
+        shell: bash
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package version ${version}."
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD origin/main
+      # Dependency and package scripts never run beside the publishing identity.
+      - name: Publish to npm
+        run: npm publish --access public --ignore-scripts

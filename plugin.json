@@ -1,7 +1,7 @@
 {
   "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
   "name": "andornaut.pi-sync",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "Pi sync",
   "description": "Pi Roam plugin that mirrors model, filter, compaction and MCP server settings into the pi CLI.",
   "requires": ["pi.mcp", "pi.providers", "pi.sessions"]
