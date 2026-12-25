@@ -56,6 +56,15 @@ async function readText(path: string): Promise<string | undefined> {
   }
 }
 
+async function lstatForWrite(path: string) {
+  return lstat(path).catch((error: unknown) => {
+    if (isMissing(error)) {
+      return undefined;
+    }
+    throw new McpFileError("write");
+  });
+}
+
 async function writeAtomic(path: string, text: string): Promise<void> {
   const temporary = join(
     dirname(path),
@@ -63,12 +72,7 @@ async function writeAtomic(path: string, text: string): Promise<void> {
   );
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    const current = await lstat(path).catch((error: unknown) => {
-      if (isMissing(error)) {
-        return undefined;
-      }
-      throw new McpFileError("write");
-    });
+    const current = await lstatForWrite(path);
     if (current?.isSymbolicLink()) {
       throw new McpSymlinkError();
     }
@@ -79,12 +83,7 @@ async function writeAtomic(path: string, text: string): Promise<void> {
     await handle.sync();
     await handle.close();
     handle = undefined;
-    const beforeRename = await lstat(path).catch((error: unknown) => {
-      if (isMissing(error)) {
-        return undefined;
-      }
-      throw new McpFileError("write");
-    });
+    const beforeRename = await lstatForWrite(path);
     if (beforeRename?.isSymbolicLink()) {
       throw new McpSymlinkError();
     }

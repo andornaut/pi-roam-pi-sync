@@ -72,10 +72,7 @@ function completeReport(report: FileReport | undefined): boolean {
   );
 }
 
-/* eslint-disable no-await-in-loop -- each source is read in order so a partial snapshot is never written. */
-/** A complete snapshot, or undefined when any source is absent, partial, unreadable or changing. */
-export async function readMcpSnapshot({
-  changedSinceStart,
+async function readMcpConfigGeneration({
   configFiles,
   ctx,
   follow,
@@ -83,33 +80,46 @@ export async function readMcpSnapshot({
   notify,
   onAttach,
   runtime,
-}: McpReading): Promise<McpSnapshot | undefined> {
-  try {
-    await follow(runtime, ctx);
-    await follow(configFiles, ctx);
-    await follow(kinds, ctx);
-    const token = configFiles.value.get("mcp.json")?.[0]?.token;
-    if (token === undefined || !kinds.value.has(McpServerKind.name)) {
-      return undefined;
-    }
-    const attached = await runtime.value.config.attach(
-      token as ConfigFileDef<unknown, unknown>,
-    )(
-      {
-        advance: notify,
-        end: notify,
-      },
-      ctx,
-    );
-    if (attached === undefined) {
-      return undefined;
-    }
-    onAttach(attached.detach);
-    const generation = attached.value.generation;
+}: McpReading): Promise<number | undefined> {
+  await follow(runtime, ctx);
+  await follow(configFiles, ctx);
+  await follow(kinds, ctx);
+  const token = configFiles.value.get("mcp.json")?.[0]?.token;
+  if (token === undefined || !kinds.value.has(McpServerKind.name)) {
+    return undefined;
+  }
+  const attached = await runtime.value.config.attach(
+    token as ConfigFileDef<unknown, unknown>,
+  )(
+    {
+      advance: notify,
+      end: notify,
+    },
+    ctx,
+  );
+  if (attached === undefined) {
+    return undefined;
+  }
+  onAttach(attached.detach);
+  const generation = attached.value.generation;
 
-    const checked = await runtime.value.config.check(ctx);
-    const report = checked.files.find((file) => file.name === "mcp.json");
-    if (!checked.checked || !completeReport(report)) {
+  const checked = await runtime.value.config.check(ctx);
+  const report = checked.files.find((file) => file.name === "mcp.json");
+  if (!checked.checked || !completeReport(report)) {
+    return undefined;
+  }
+  return generation;
+}
+
+/* eslint-disable no-await-in-loop -- each source is read in order so a partial snapshot is never written. */
+/** A complete snapshot, or undefined when any source is absent, partial, unreadable or changing. */
+export async function readMcpSnapshot(
+  reading: McpReading,
+): Promise<McpSnapshot | undefined> {
+  const { changedSinceStart, ctx, follow, runtime } = reading;
+  try {
+    const generation = await readMcpConfigGeneration(reading);
+    if (generation === undefined) {
       return undefined;
     }
 

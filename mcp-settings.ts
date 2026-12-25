@@ -34,6 +34,13 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function compareText(a: string, b: string): number {
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
+}
+
 function setOwn(target: JsonObject, name: string, value: unknown): void {
   Object.defineProperty(target, name, {
     value,
@@ -192,7 +199,7 @@ export function mergeMcpFile(
   const roamNames = new Set(roamServers.map(({ name }) => name));
 
   for (const server of [...roamServers].sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    compareText(a.name, b.name),
   )) {
     const existing = Object.hasOwn(servers, server.name)
       ? servers[server.name]
@@ -240,16 +247,8 @@ export function mergeMcpFile(
     nextParsed.mcpServers = nextServers;
   }
   const changed = !isDeepStrictEqual(parsed, nextParsed);
-  notes.sort((a, b) =>
-    a.name === b.name
-      ? a.reason === b.reason
-        ? 0
-        : a.reason < b.reason
-          ? -1
-          : 1
-      : a.name < b.name
-        ? -1
-        : 1,
+  notes.sort(
+    (a, b) => compareText(a.name, b.name) || compareText(a.reason, b.reason),
   );
   return {
     text: changed ? `${JSON.stringify(nextParsed, null, 2)}\n` : undefined,
