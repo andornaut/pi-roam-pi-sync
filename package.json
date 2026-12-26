@@ -61,6 +61,7 @@
     "husky": "9.1.7",
     "jsdom": "31.3.0",
     "lint-staged": "17.7.1",
+    "markdownlint-cli2": "0.24.2",
     "prettier": "3.10.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-7": "npm:typescript@7.1.2",
