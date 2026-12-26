@@ -61,9 +61,14 @@ export function PiSyncSettingsForm({
     });
   };
   return (
-    <Stack gap="small" data-pi-sync-settings="">
+    <Stack gap="large" align="stretch" data-pi-sync-settings="">
       <RowNote>{t("settingsNote")}</RowNote>
-      <Stack gap="xxSmall">
+      {edit === undefined ? (
+        <RowNote>
+          {t(kept !== null ? "configKeptReadOnlyNote" : "readOnlyNote")}
+        </RowNote>
+      ) : null}
+      <Stack gap="small" align="stretch">
         <Field.Root>
           <Field.Label>{t("agentDirLabel")}</Field.Label>
           {edit === undefined ? (

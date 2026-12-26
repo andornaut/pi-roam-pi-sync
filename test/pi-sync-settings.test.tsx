@@ -162,7 +162,7 @@ it("writes the edited directory on blur and trims its surrounding whitespace", a
   const on = await opened(<Settings />, agentDir);
   await on.screen.findByText(
     "The Pi agent directory selects where Pi sync writes both settings.json (models, filters and compaction) " +
-      "and mcp.json (Pi-wide MCP servers).",
+      "and mcp.json (enabled Pi-wide MCP servers).",
   );
   await waitFor(() => assert.equal(field()?.value, ""));
 

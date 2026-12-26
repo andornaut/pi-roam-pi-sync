@@ -8,7 +8,10 @@ export const messages = piSyncPlugin.messages({
     tickEdit: "Edit Pi sync",
     settingsNote:
       "The Pi agent directory selects where Pi sync writes both settings.json (models, filters and compaction) " +
-      "and mcp.json (Pi-wide MCP servers).",
+      "and mcp.json (enabled Pi-wide MCP servers).",
+    readOnlyNote: "Read-only here. Edit at the Pi-root Settings thing.",
+    configKeptReadOnlyNote:
+      "Read-only here. The Pi agent directory comes from configuration; edit the configuration to change it.",
     agentDirLabel: "Pi agent directory",
     agentDirHelp:
       "Overrides PI_CODING_AGENT_DIR; blank uses it, then ~/.pi/agent. " +

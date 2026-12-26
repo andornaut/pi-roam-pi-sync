@@ -225,11 +225,13 @@ const READERS = [
     name: "offers no input without the Edit tick",
     thing: row(settings, ["read"]),
     readOnly: false,
+    note: "Read-only here. Edit at the Pi-root Settings thing.",
   },
   {
     name: "offers no input where the part is read-only",
     thing: row(settings),
     readOnly: true,
+    note: "Read-only here. Edit at the Pi-root Settings thing.",
   },
   {
     name: "offers no input for a thing a config file keeps",
@@ -242,13 +244,15 @@ const READERS = [
       },
     },
     readOnly: false,
+    note: "Read-only here. The Pi agent directory comes from configuration; edit the configuration to change it.",
   },
 ];
 
-for (const { name, readOnly, thing } of READERS) {
+for (const { name, note, readOnly, thing } of READERS) {
   it(name, CASE, async () => {
     const { on } = await opened({ things: [thing] }, { readOnly });
     await waitFor(() => assert.equal(shown() === undefined, false));
+    await on.screen.findByText(note);
     assert.equal(editable(), false);
     assert.equal(shown(), "/srv/pi");
     assert.deepEqual(configures(on), []);
