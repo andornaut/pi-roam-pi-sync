@@ -1,6 +1,9 @@
 {
   "name": "project-check-tools",
   "private": true,
+  "scripts": {
+    "lint:markdown": "cd \"$INIT_CWD\" && markdownlint-cli2"
+  },
   "dependencies": {
     "markdownlint-cli2": "0.24.2"
   },
