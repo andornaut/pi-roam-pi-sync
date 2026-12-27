@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
+import {
+  BACKGROUND_TARGET_TOKENS,
+  BLOCKING_TARGET_TOKENS,
+} from "@andornaut/pi-roam-context-autocompact/policy";
+
 import { mergedSettings, type RoamSnapshot, updatedText } from "../settings.ts";
 
 const LARGE = {
@@ -14,8 +19,8 @@ const ROAM: RoamSnapshot = {
   models: [LARGE, SMALL],
   visible: [LARGE],
   thresholds: {
-    softTargetTokens: 512 * 1024,
-    hardTargetTokens: 768 * 1024,
+    backgroundTargetTokens: BACKGROUND_TARGET_TOKENS,
+    blockingTargetTokens: BLOCKING_TARGET_TOKENS,
   },
 };
 

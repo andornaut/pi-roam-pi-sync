@@ -3,6 +3,7 @@
 // its part is absent.
 
 import { CompactionSettingsKind } from "@andornaut/pi-roam-context-autocompact/contract";
+import { TOKENS_PER_KIB } from "@andornaut/pi-roam-context-autocompact/policy";
 import { ModelFiltersKind } from "@andornaut/pi-roam-model-filter/contract";
 import {
   filterModelRows,
@@ -30,8 +31,6 @@ import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { readAgentDir } from "./agent-dir.ts";
 import { type Follow, onlyRow } from "./changes.ts";
 import type { RoamSnapshot, SyncModel } from "./settings.ts";
-
-const TOKENS_PER_KIB = 1024;
 
 type ServerCtx = Ctx<PiRoamPrincipal>;
 
@@ -89,9 +88,9 @@ async function readThresholds(pi: WorkspaceId, follow: Follow, ctx: ServerCtx) {
   return read === undefined
     ? undefined
     : {
-        softTargetTokens:
+        backgroundTargetTokens:
           (await follow(read.backgroundKiB, ctx)) * TOKENS_PER_KIB,
-        hardTargetTokens:
+        blockingTargetTokens:
           (await follow(read.blockingKiB, ctx)) * TOKENS_PER_KIB,
       };
 }
