@@ -57,6 +57,14 @@ export class InvalidMcpNameError extends Error {
   }
 }
 
+/** A value-free read failure. The original error is dropped because it can carry server values. */
+class McpReadError extends Error {
+  constructor() {
+    super("MCP read failed");
+    this.name = "McpReadError";
+  }
+}
+
 function completeReport(report: FileReport | undefined): boolean {
   return (
     report !== undefined &&
@@ -204,7 +212,7 @@ export async function readMcpSnapshot(
     if (error instanceof InvalidMcpNameError) {
       throw error;
     }
-    throw new Error("MCP read failed");
+    throw new McpReadError();
   }
 }
 /* eslint-enable no-await-in-loop */

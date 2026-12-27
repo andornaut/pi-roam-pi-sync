@@ -1,3 +1,4 @@
+import { fixupPluginRules } from "@eslint/compat";
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import { createNodeResolver } from "eslint-plugin-import-x/node-resolver";
@@ -14,13 +15,18 @@ import { plugins, sourceRules, toolingRules } from "./eslint.config.base.mjs";
 // (https://github.com/typescript-eslint/typescript-eslint/issues/10940). `typescript` aliases
 // @typescript/typescript6 for it, and the type checks run tsc from the `typescript-7` alias.
 
+// WORKAROUND: eslint-plugin-react calls context methods that ESLint 10 removed, which
+// fixupPluginRules restores (https://github.com/jsx-eslint/eslint-plugin-react/issues/3977).
+// It and eslint-plugin-jsx-a11y (https://github.com/jsx-eslint/eslint-plugin-jsx-a11y/issues/1075)
+// also omit ESLint 10 from their peer ranges, which `overrides` in package.json corrects.
+
 const TS_FILES = ["**/*.ts", "**/*.tsx"];
 const TOOLING_FILES = ["**/*.mjs", "test/**/*.ts", "test/**/*.tsx"];
 const TEST_FILES = ["test/**/*.ts", "test/**/*.tsx"];
 
 const reactPlugins = {
   ...plugins,
-  react,
+  react: fixupPluginRules(react),
   "react-hooks": reactHooks,
   "jsx-a11y": jsxA11y,
 };
