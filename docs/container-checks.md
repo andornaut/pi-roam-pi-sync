@@ -20,7 +20,7 @@ CI invokes the same Make targets with prebuilt images and frozen dependency lock
 | Tool                | Image                         |
 | ------------------- | ----------------------------- |
 | Node and npm checks | `node:26.15.1`                |
-| Markdownlint        | `node:24.24.0`                |
+| Markdownlint        | `node:26.15.1`                |
 | ShellCheck          | `koalaman/shellcheck:v0.12.0` |
 | Docker in CI        | `29.10.2`                     |
 
