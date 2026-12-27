@@ -1,5 +1,5 @@
-// Durable ownership of the Pi entries the sync wrote or adopted, keyed by agent directory. Only directory keys and
-// server names are stored, never entries or credentials.
+// Durable ownership of the Pi entries the sync wrote or adopted, keyed by agent directory. Only directory keys,
+// server names and a revision are stored, never entries or credentials.
 import {
   arr,
   type FacetHost,

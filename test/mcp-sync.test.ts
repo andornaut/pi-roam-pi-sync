@@ -32,13 +32,19 @@ import {
   type McpTransport,
   type McpTransportInput,
 } from "@earendil-works/pi-roam/v1/mcp";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+  ConfigFiles,
+  ServerRuntime,
+  ThingKinds,
+  thingServer,
+} from "@earendil-works/pi-roam/v1/server";
 import {
   ids,
   type KindServer,
   kindServer,
 } from "@earendil-works/pi-roam/v1/testing";
 
+import { followed } from "../changes.ts";
 import { PiSyncSettingsKind, PiSyncSettingsValue } from "../contract.ts";
 import { McpOwnershipStore } from "../mcp-ownership.ts";
 import { serveMcpSync } from "../mcp-server.ts";
@@ -397,6 +403,60 @@ async function reportedFailure(): Promise<string> {
   }
 }
 
+async function reportedWithoutWrite(name: string): Promise<string> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const text = reports.join("\n");
+    if (text.includes(name)) {
+      return text;
+    }
+    const written = await stat(path()).then(
+      () => true,
+      () => false,
+    );
+    assert.equal(
+      written,
+      false,
+      "new query-bearing HTTP entry was written before its report",
+    );
+    if (Date.now() > deadline) {
+      return text;
+    }
+    await delay(50);
+  }
+}
+
+async function readCurrentSnapshot() {
+  const runtimeValue = await world.host.registry(ServerRuntime, context);
+  const configFiles = await world.host.registry(ConfigFiles, context);
+  const kinds = await world.host.registry(ThingKinds, context);
+  const { changedSinceStart, close, follow, notify } = followed();
+  const detachments: (() => void)[] = [];
+  try {
+    return await world.host.root(
+      (ctx) =>
+        readMcpSnapshot({
+          runtime: runtimeValue,
+          configFiles,
+          kinds,
+          follow,
+          notify,
+          onAttach: (detach) => {
+            detachments.push(detach);
+          },
+          changedSinceStart,
+          ctx,
+        }),
+      context,
+    );
+  } finally {
+    for (const detach of detachments) {
+      detach();
+    }
+    close();
+  }
+}
+
 it("leaves a first-run conflict and a removed Roam server alone", async () => {
   const before = `${JSON.stringify(
     {
@@ -457,6 +517,20 @@ it("skips new sign-in-dependent servers with a value-free report and adopts an e
   assert.deepEqual(await settledOwnedNames(destination, ["existing"]), [
     "existing",
   ]);
+});
+
+it("rejects a new query-bearing HTTP server with a value-free report", async () => {
+  const url =
+    "https://synthetic.invalid/mcp?X-Amz-Signature=synthetic-signature";
+  await make("query-server", { kind: "http", url });
+  const report = await reportedWithoutWrite("query-server");
+  assert.match(report, /query parameters are not allowed/);
+  assert.equal(report.includes(url), false);
+  assert.equal(report.includes("X-Amz-Signature"), false);
+  assert.equal(report.includes("synthetic-signature"), false);
+  assert.equal(report.includes("synthetic.invalid"), false);
+  await assert.rejects(stat(path()), { code: "ENOENT" });
+  assert.deepEqual(await ownedNames(), []);
 });
 
 for (const mode of [
@@ -741,6 +815,45 @@ it("reports an invalid destination name and refuses the whole snapshot", async (
   );
   assert.equal(written?.mcpServers["friendly-name"].enabled, true);
   assert.equal(written?.mcpServers.valid.enabled, true);
+});
+
+it("reports a namespace collision value-free and recovers after an alias change", async () => {
+  await make("a-b", stdio("first-command"));
+  const second = await make("a_b", stdio("second-command"));
+  await assert.rejects(readCurrentSnapshot(), (error: unknown) => {
+    assert.equal((error as Error).name, "McpNamespaceConflictError");
+    assert.equal(
+      (error as Error).message,
+      "duplicate MCP destination namespace",
+    );
+    assert.deepEqual(
+      (error as { readonly aliases: readonly string[] }).aliases,
+      ["a-b", "a_b"],
+    );
+    return true;
+  });
+  const report = await reported("destination namespace");
+  assert.match(
+    report,
+    /MCP servers a-b and a_b share a destination namespace; nothing was written/,
+  );
+  assert.equal(report.includes("first-command"), false);
+  assert.equal(report.includes("second-command"), false);
+  await assert.rejects(stat(path()), { code: "ENOENT" });
+  assert.deepEqual(await ownedNames(), []);
+
+  await patch(second, { alias: "a_b_2" });
+  const written = await settled(
+    (now) =>
+      now?.mcpServers?.["a-b"]?.command === "first-command" &&
+      now?.mcpServers?.a_b_2?.command === "second-command",
+  );
+  assert.equal(written?.mcpServers["a-b"].enabled, true);
+  assert.equal(written?.mcpServers.a_b_2.enabled, true);
+  assert.deepEqual(await settledOwnedNames(destination, ["a-b", "a_b_2"]), [
+    "a-b",
+    "a_b_2",
+  ]);
 });
 
 it("does not apply ownership from another agent directory", async () => {

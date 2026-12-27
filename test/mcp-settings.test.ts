@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 
 import type { McpTransport } from "@earendil-works/pi-roam/v1/mcp";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
 
 import {
   McpFormatError,
@@ -175,6 +176,66 @@ it("treats credentials in an address as sign-in-dependent without retaining the 
   assert.equal(JSON.stringify(result).includes("user:pass"), false);
 });
 
+const queryRejections = [
+  {
+    name: "a benign query",
+    url: "https://synthetic.invalid/mcp?view=full",
+    key: "view",
+    value: "full",
+    needsSignIn: false,
+  },
+  {
+    name: "a signed query",
+    url: "https://synthetic.invalid/mcp?X-Amz-Signature=synthetic-signature",
+    key: "X-Amz-Signature",
+    value: "synthetic-signature",
+    needsSignIn: true,
+  },
+] as const;
+
+for (const { key, name, needsSignIn, url, value } of queryRejections) {
+  it(`rejects a new HTTP entry with ${name} without retaining it`, () => {
+    const result = mergeMcpFile(
+      undefined,
+      [{ name: "query-server", transport: http(url), needsSignIn }],
+      [],
+    );
+    assert.equal(result.text, undefined);
+    assert.deepEqual(result.ownedNames, []);
+    assert.deepEqual(result.notes, [
+      { name: "query-server", reason: "query-not-allowed" },
+    ]);
+    const rendered = JSON.stringify(result);
+    assert.equal(rendered.includes(url), false);
+    assert.equal(rendered.includes(key), false);
+    assert.equal(rendered.includes(value), false);
+  });
+}
+
+it("adopts an exact existing query-bearing HTTP entry and preserves Pi-only fields", () => {
+  const url =
+    "https://synthetic.invalid/mcp?X-Amz-Signature=synthetic-signature";
+  const result = mergeMcpFile(
+    file({
+      same: {
+        url,
+        enabled: false,
+        timeout: 600,
+        auth: { mode: "synthetic" },
+      },
+    }),
+    [{ name: "same", transport: http(url), needsSignIn: true }],
+    [],
+  );
+  assert.deepEqual(result.ownedNames, ["same"]);
+  assert.deepEqual(result.notes, []);
+  const parsed = JSON.parse(result.text!);
+  assert.equal(parsed.mcpServers.same.url, url);
+  assert.equal(parsed.mcpServers.same.enabled, true);
+  assert.equal(parsed.mcpServers.same.timeout, 600);
+  assert.deepEqual(parsed.mcpServers.same.auth, { mode: "synthetic" });
+});
+
 it("keeps an owned entry when its changed transport carries credentials", () => {
   const before = file({
     same: { url: "https://synthetic.invalid/old", timeout: 600 },
@@ -299,20 +360,42 @@ it("handles server names that are prototype keys", () => {
   assert.equal(parsed.mcpServers[name].command, "new-command");
 });
 
-it("distinguishes HTTP from stdio and compares stdio arguments and folder", () => {
-  const result = mergeMcpFile(
-    file({ same: { url: "https://synthetic.invalid/mcp" } }),
-    [
-      {
-        name: "same",
-        transport: stdio("synthetic-command"),
-        needsSignIn: false,
-      },
-    ],
-    [],
-  );
-  assert.equal(result.text, undefined);
-  assert.deepEqual(result.notes, [
-    { name: "same", reason: "transport-conflict" },
-  ]);
-});
+const transportConflicts = [
+  {
+    name: "an HTTP URL",
+    entry: {
+      command: "synthetic-command",
+      args: [],
+      url: "https://synthetic.invalid/mcp",
+    },
+    transport: stdio("synthetic-command"),
+  },
+  {
+    name: "different stdio arguments",
+    entry: { command: "synthetic-command", args: ["--old"] },
+    transport: stdio("synthetic-command", ["--new"]),
+  },
+  {
+    name: "a different stdio folder",
+    entry: { command: "synthetic-command", args: [], cwd: "/srv/old" },
+    transport: {
+      ...stdio("synthetic-command"),
+      folder: ids.folder("/srv/new"),
+    },
+  },
+] as const;
+
+for (const { entry, name, transport } of transportConflicts) {
+  it(`leaves a first-run entry with ${name} untouched`, () => {
+    const result = mergeMcpFile(
+      file({ same: entry }),
+      [{ name: "same", transport, needsSignIn: false }],
+      [],
+    );
+    assert.equal(result.text, undefined);
+    assert.deepEqual(result.ownedNames, []);
+    assert.deepEqual(result.notes, [
+      { name: "same", reason: "transport-conflict" },
+    ]);
+  });
+}

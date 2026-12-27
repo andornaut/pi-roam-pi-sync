@@ -13,7 +13,8 @@ export type RoamMcpServer = {
 
 export type McpNote = {
   readonly name: string;
-  readonly reason: "sign-in-required" | "transport-conflict";
+  readonly reason:
+    "sign-in-required" | "transport-conflict" | "query-not-allowed";
 };
 
 type McpMerge = {
@@ -142,6 +143,18 @@ export function transportHasCredentials(transport: McpTransport): boolean {
   }
 }
 
+/** Query detection ignores invalid URLs so the new-entry credential check can reject them as unsafe. */
+function hasQueryParameters(transport: McpTransport): boolean {
+  if (transport.kind !== "http") {
+    return false;
+  }
+  try {
+    return new URL(transport.url).searchParams.size > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Apply the Roam-owned transport fields and leave every Pi-only field in place. */
 function mergedEntry(entry: JsonObject, transport: McpTransport): JsonObject {
   const next: JsonObject = { ...entry, enabled: true };
@@ -175,7 +188,9 @@ function mergedEntry(entry: JsonObject, transport: McpTransport): JsonObject {
 
 /**
  * Merge one complete Roam snapshot into Pi's current file. Existing entries are adopted only on an exact transport
- * match; an entry already owned by the sync can be updated. Other first-run conflicts and Pi-only entries stay alone.
+ * match; an entry already owned by the sync can be updated. Other unowned conflicts and Pi-only entries stay alone.
+ * New query-bearing HTTP entries are rejected to avoid creating a Pi entry from a URL that may contain credentials;
+ * exact existing entries can be adopted because the URL is already present.
  * An empty Roam list is refused unless `allowEmpty` confirms a preceding complete, nonempty owned snapshot.
  */
 export function mergeMcpFile(
@@ -205,6 +220,11 @@ export function mergeMcpFile(
       ? servers[server.name]
       : undefined;
     if (existing === undefined) {
+      if (hasQueryParameters(server.transport)) {
+        notes.push({ name: server.name, reason: "query-not-allowed" });
+        owned.delete(server.name);
+        continue;
+      }
       if (server.needsSignIn || transportHasCredentials(server.transport)) {
         notes.push({ name: server.name, reason: "sign-in-required" });
         owned.delete(server.name);

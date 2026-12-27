@@ -1,4 +1,4 @@
-// Event-based MCP sync. Every failure is value-free; only a server name and a fixed reason may be reported.
+// Event-based MCP sync. Every failure is value-free; only server names and a fixed reason may be reported.
 import { dirname } from "node:path";
 
 import {
@@ -24,7 +24,11 @@ import {
 } from "./mcp-file.ts";
 import { McpOwnershipStore, serveMcpOwnership } from "./mcp-ownership.ts";
 import { McpFormatError, type McpNote, mergeMcpFile } from "./mcp-settings.ts";
-import { InvalidMcpNameError, readMcpSnapshot } from "./mcp-source.ts";
+import {
+  InvalidMcpNameError,
+  McpNamespaceConflictError,
+  readMcpSnapshot,
+} from "./mcp-source.ts";
 import { piSyncPlugin } from "./plugin.ts";
 
 const SETTLE_MS = 250;
@@ -59,6 +63,15 @@ function noteIssue(note: McpNote): Issue {
       reason: "sign-in required",
     };
   }
+  if (note.reason === "query-not-allowed") {
+    return {
+      key: `query-not-allowed:${note.name}`,
+      message:
+        `andornaut.pi-sync: MCP server ${note.name} was not written because ` +
+        "new HTTP entries with query parameters are not allowed",
+      reason: "query parameters not allowed",
+    };
+  }
   return {
     key: `conflict:${note.name}`,
     message: `andornaut.pi-sync: MCP server ${note.name} was left unchanged because its Pi transport differs`,
@@ -67,6 +80,16 @@ function noteIssue(note: McpNote): Issue {
 }
 
 function errorIssue(error: unknown): Issue {
+  if (error instanceof McpNamespaceConflictError) {
+    const [firstAlias, secondAlias] = error.aliases;
+    return {
+      key: `namespace-conflict:${firstAlias}:${secondAlias}`,
+      message:
+        `andornaut.pi-sync: MCP servers ${firstAlias} and ${secondAlias} ` +
+        "share a destination namespace; nothing was written",
+      reason: "MCP destination namespace conflict",
+    };
+  }
   if (error instanceof InvalidMcpNameError) {
     return {
       key: `invalid-name:${error.serverName}`,

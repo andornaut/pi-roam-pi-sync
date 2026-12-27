@@ -76,9 +76,10 @@ export function followed(): {
 }
 
 /**
- * Calls `changed` once the file at `path` has been still for `settleMs` after a change, until `signal` aborts. It
- * watches the folder, so a file that is replaced or made later counts. Throws when there is no folder. `onFailure`
- * runs once when the watcher errors or closes without an abort; the returned watcher lets the caller close it.
+ * Calls `changed` `settleMs` after the latest relevant event, until `signal` aborts. Events for `path` or with an
+ * unspecified filename are relevant. It watches the folder, so a file that is replaced or made later counts. Throws
+ * when there is no folder. `onFailure` runs once when the watcher errors or closes without an abort; the returned
+ * watcher lets the caller close it.
  */
 export function watchFile(
   path: string,
@@ -101,7 +102,7 @@ export function watchFile(
     dirname(path),
     { persistent: false, ...(signal !== undefined && { signal }) },
     (_event, name) => {
-      if (name === basename(path)) {
+      if (name === null || name === basename(path)) {
         clearTimeout(timer);
         timer = setTimeout(changed, settleMs);
       }

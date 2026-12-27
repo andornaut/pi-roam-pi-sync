@@ -57,6 +57,17 @@ export class InvalidMcpNameError extends Error {
   }
 }
 
+/** A duplicate destination namespace fails the snapshot closed; only validated aliases are retained for its report. */
+export class McpNamespaceConflictError extends Error {
+  readonly aliases: readonly [string, string];
+
+  constructor(firstAlias: string, secondAlias: string) {
+    super("duplicate MCP destination namespace");
+    this.name = "McpNamespaceConflictError";
+    this.aliases = [firstAlias, secondAlias].sort() as [string, string];
+  }
+}
+
 /** A value-free read failure. The original error is dropped because it can carry server values. */
 class McpReadError extends Error {
   constructor() {
@@ -154,7 +165,7 @@ export async function readMcpSnapshot(
     }
 
     const servers: RoamMcpServer[] = [];
-    const namespaces = new Set<string>();
+    const namespaces = new Map<string, string>();
     for (const row of rows) {
       if (row.hidden) {
         continue;
@@ -183,10 +194,11 @@ export async function readMcpSnapshot(
         throw new InvalidMcpNameError(name);
       }
       const namespace = mcpNamespace(name);
-      if (namespaces.has(namespace)) {
-        return undefined;
+      const firstAlias = namespaces.get(namespace);
+      if (firstAlias !== undefined) {
+        throw new McpNamespaceConflictError(firstAlias, name);
       }
-      namespaces.add(namespace);
+      namespaces.set(namespace, name);
       servers.push({
         name,
         transport,
@@ -209,7 +221,10 @@ export async function readMcpSnapshot(
     if (ctx.abortSignal?.aborted === true) {
       return undefined;
     }
-    if (error instanceof InvalidMcpNameError) {
+    if (
+      error instanceof InvalidMcpNameError ||
+      error instanceof McpNamespaceConflictError
+    ) {
       throw error;
     }
     throw new McpReadError();

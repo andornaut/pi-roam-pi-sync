@@ -25,7 +25,7 @@ Starting `pi` needs no sync of its own: while Pi Roam runs, the files are alread
 | `mcp.json` `mcpServers`                                   | Enabled Pi-wide `pi.mcp.server` things, including kept This Pi/admin file entries          |
 
 - Pi Roam wins: a change of these settings in Pi is put back at once. Every other setting is kept.
-- MCP entries are adopted on first run only when both name and transport match. Later removals delete only entries the sync owns; Pi-only servers and fields, including timeouts and auth fields, are preserved.
+- Existing MCP entries are adopted only when both name and transport match. Later removals delete only entries the sync owns; Pi-only servers and fields, including timeouts and auth fields, are preserved.
 - MCP writes are atomic and preserve the file mode (`0600` for a new file). A new sign-in-dependent server is skipped with a value-free report rather than exporting Pi Roam's credentials.
 - Without the model filter or compaction plugin, its setting in Pi is left as it is. An empty filtered list is not written, because Pi reads it as every model.
 - Pi compacts only while blocking, so it starts at Pi Roam's **background** target: `reserveTokens` is the context window minus that target.
@@ -54,6 +54,8 @@ Open **Plugin Settings** and find **Pi sync**, or open the seeded thing's **Sett
 
 A nonblank directory overrides `PI_CODING_AGENT_DIR`; blank uses that variable, then `~/.pi/agent`. The setting does not reconfigure a running `pi`. Start Pi with `pi --agent-dir <dir>` (or set `PI_CODING_AGENT_DIR`) so it reads the same file. Use an absolute path, `~`, or `~/...` so Pi and Pi Roam cannot resolve a relative path against different working directories.
 
+Changing **Pi agent directory** does not migrate or remove the previous directory's files or sync ownership records.
+
 For `settings.json`, if the file is missing, nothing is written; start `pi` once to create it. A missing `mcp.json` is created only when there is a complete server snapshot to write, with mode `0600`; its folder must already exist. An unconfirmed empty source snapshot never creates, overwrites or deletes an MCP file.
 
 ## Usage
@@ -74,8 +76,10 @@ In Pi it reads and writes only `settings.json` and `mcp.json` in the selected ag
 - Kept-file disabling is not the same as Pi CLI's `enabled: false`: Pi Roam removes a kept thing when its file entry is disabled, and the sync can then remove the sync-owned Pi entry too. A disabled entry in Pi's `mcp.json` that matches an enabled Pi-wide server by exact name, exact transport and compatible `type` (omitted, or `stdio` for a command, or `http` or `streamable-http` for a URL) is adopted and enabled; other disabled entries that the sync does not own, and all project overrides, are left alone.
 - Pi Roam's MCP thing has no configurable timeout. Pi-only `timeout`, `protocol`, `description`, `exposure`, `toolExposure`, header, environment and auth fields are preserved, not imported from Pi Roam.
 - Pi Roam plugins and Pi CLI extensions are different plugin systems with different APIs and trust boundaries. This plugin does not install, remove, enable, disable or mirror either ecosystem; matching MCP names and connection states do not imply matching plugin abilities.
-- A first-run name/transport conflict is left unchanged and reported. Ownership is tracked separately for each agent directory. An initial or otherwise unconfirmed empty source list is not a deletion signal; a complete empty list after a confirmed nonempty, owned snapshot can retire the last sync-owned entry.
+- A name/transport conflict for an entry the sync does not own is left unchanged and reported. Ownership is tracked separately for each agent directory. An initial or otherwise unconfirmed empty source list is not a deletion signal; a complete empty list after a confirmed nonempty, owned snapshot can retire the last sync-owned entry.
 - A newly discovered sign-in-dependent server is skipped. An exact existing Pi entry can be adopted without reading its auth files, preserving its Pi-side fields.
+- If Pi has no existing entry, a new HTTP MCP entry with any URL query parameters is rejected with a fixed, value-free report. An existing entry with the exact same name and transport can still be adopted when its URL has query parameters, with Pi-only fields preserved.
+- When two aliases normalize to the same MCP destination namespace, a fixed, value-free report names both validated aliases. The whole snapshot is rejected without writes, and sync recovers after an alias change.
 
 ## Developing
 
