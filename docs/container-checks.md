@@ -28,11 +28,11 @@ CI invokes the same Make targets with prebuilt images and frozen dependency lock
 
 The shared [stock helper](../tests/container/stock) copies selected public source into a read-only bind view. Checks that write use a writable container copy at `/work`; read-only checks mount the bind view there directly. Git metadata and credential-shaped files are excluded.
 
-Checks run as nonroot UID `19001`, with temporary HOME and scratch storage, a read-only root filesystem, dropped capabilities and no privilege escalation. Defaults are four CPUs, 4 GiB memory, bounded processes and `nofile=256:256`. Set `CHECK_CPUS` on runners with fewer than four CPUs. Project resource settings may also adjust memory and scratch sizes. The check targets enable bridge networking for Node and Markdownlint containers. Read-only containers force no network, and the helper's default is no network.
+Container-only checks run as nonroot UID/GID `19001`. When `STOCK_OUTPUT_DIR` binds a host output directory, the helper creates missing directories as the caller, refuses UID 0, and runs with the caller's UID/GID. Temporary filesystems use the same identity. Checks have temporary HOME and scratch storage, a read-only root filesystem, dropped capabilities and no privilege escalation. Defaults are four CPUs, 4 GiB memory, bounded processes and `nofile=256:256`. Set `CHECK_CPUS` on runners with fewer than four CPUs. Project resource settings may also adjust memory and scratch sizes. The check targets enable bridge networking for Node and Markdownlint containers. Read-only containers force no network, and the helper's default is no network.
 
 Dependency installation uses `npm ci --maxsockets=1` to stay within the default `nofile=256:256` limit. All other isolation settings are unchanged.
 
-Projects write ordinary build outputs. The shared helper also permits an explicit output-directory bind when a project needs files from a container. Without that bind, container artifacts are removed with the container and scratch cleanup.
+Projects write ordinary build outputs. The shared helper also permits an explicit output-directory bind when a project needs files from a container. The caller must be nonroot; missing directories are created before Docker starts, and output files retain the caller's ownership. Without that bind, container artifacts are removed with the container and scratch cleanup.
 
 ## References
 
