@@ -7,6 +7,19 @@ stock_remove_container() {
     fi
 }
 
+_stock_ids() {
+    stock_uid=19001
+    stock_gid=19001
+    if [[ -n ${STOCK_OUTPUT_DIR:-} ]]; then
+        stock_uid=$(id -u) || return
+        stock_gid=$(id -g) || return
+        if [[ ${stock_uid} == 0 ]]; then
+            printf 'STOCK_OUTPUT_DIR requires a nonroot caller; refusing UID 0.\n' >&2
+            return 2
+        fi
+    fi
+}
+
 # Stop the Docker client and its timer, which as background jobs ignore a terminal interrupt.
 _stock_stop_jobs() {
     if (( ${#stock_jobs[@]} )); then
@@ -28,11 +41,8 @@ stock_cleanup() {
 }
 
 stock_begin() {
+    _stock_ids || return
     checkout=$(realpath -e -- "$1")
-    if [[ -n ${STOCK_OUTPUT_DIR:-} ]] && [[ $(id -u) == 0 ]]; then
-        printf 'STOCK_OUTPUT_DIR refuses UID 0; run the check as a nonroot user.\n' >&2
-        return 2
-    fi
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/project-check.XXXXXXXX")
     stock_source=${scratch}/source
     cidfile=${scratch}/container.id
@@ -48,6 +58,7 @@ stock_image() { printf -v "$1" '%s' "$2"; }
 stock_finish() { stock_remove_container; }
 
 stock_run() {
+    _stock_ids || return
     local image=$1
     shift 2
     stock_copy_source || return
@@ -62,6 +73,7 @@ stock_run_image() {
 }
 
 stock_readonly() {
+    _stock_ids || return
     stock_copy_source || return
     _stock_container readonly "$@"
 }
@@ -104,41 +116,34 @@ _stock_timeout() {
 # exit 130, 143 and 129; timer expiry returns 124. Cleanup removes the
 # container.
 _stock_container() {
+    _stock_ids || return
     local mode=$1 image=$2 entrypoint=$3 status cpus memory seconds network=${STOCK_NETWORK:-none}
     local timer=${scratch}/timer expired=${scratch}/expired
-    local container_uid=19001 container_gid=19001
     local -a mounts=()
     shift 3
     cpus=$(_stock_cpus) || return
     memory=$(_stock_memory) || return
     seconds=$(_stock_timeout) || return
-    # A host bind uses the caller's identity; container-only writes keep the fixed nonroot user.
-    if [[ -n ${STOCK_OUTPUT_DIR:-} ]]; then
-        container_uid=$(id -u) || return
-        container_gid=$(id -g) || return
-        if [[ ${container_uid} == 0 ]]; then
-            printf 'STOCK_OUTPUT_DIR refuses UID 0; run the check as a nonroot user.\n' >&2
-            return 2
-        fi
-        mkdir -p -- "${STOCK_OUTPUT_DIR}" || return
-        mounts+=(--mount "type=bind,source=${STOCK_OUTPUT_DIR},target=/outputs")
-    fi
     if [[ ${mode} == readonly ]]; then
         network=none
         mounts+=(--mount "type=bind,source=${stock_source},target=/work,readonly")
     else
-        mounts+=(--tmpfs "/work:rw,exec,nosuid,size=${CHECK_WORK_SIZE:-2g},uid=${container_uid},gid=${container_gid},mode=1777")
+        mounts+=(--tmpfs "/work:rw,exec,nosuid,size=${CHECK_WORK_SIZE:-2g},uid=${stock_uid},gid=${stock_gid},mode=1777")
         if [[ ${mode} == source ]]; then mounts+=(--mount "type=bind,source=${stock_source},target=/source,readonly"); fi
     fi
+    if [[ -n ${STOCK_OUTPUT_DIR:-} ]]; then
+        mounts+=(--mount "type=bind,source=${STOCK_OUTPUT_DIR},target=/outputs")
+    fi
     stock_remove_container
+    if [[ -n ${STOCK_OUTPUT_DIR:-} ]]; then mkdir -p -- "${STOCK_OUTPUT_DIR}" || return; fi
     rm -f -- "${timer}" "${expired}"
     mkfifo -- "${timer}"
     docker run --rm \
-        --cidfile "${cidfile}" --user "${container_uid}:${container_gid}" --cpus "${cpus}" --memory "${memory}" \
+        --cidfile "${cidfile}" --user "${stock_uid}:${stock_gid}" --cpus "${cpus}" --memory "${memory}" \
         --ulimit "nofile=${CHECK_NOFILE:-256}:${CHECK_NOFILE:-256}" --pids-limit 512 --read-only --cap-drop ALL --security-opt no-new-privileges \
         --network "${network}" "${mounts[@]}" \
-        --tmpfs "/scratch:rw,exec,nosuid,size=${CHECK_SCRATCH_SIZE:-1g},uid=${container_uid},gid=${container_gid},mode=1777" \
-        --tmpfs "/tmp:rw,exec,nosuid,size=${CHECK_TMP_SIZE:-1g},uid=${container_uid},gid=${container_gid},mode=1777" \
+        --tmpfs "/scratch:rw,exec,nosuid,size=${CHECK_SCRATCH_SIZE:-1g},uid=${stock_uid},gid=${stock_gid},mode=1777" \
+        --tmpfs "/tmp:rw,exec,nosuid,size=${CHECK_TMP_SIZE:-1g},uid=${stock_uid},gid=${stock_gid},mode=1777" \
         --env HOME=/tmp --env TMPDIR=/scratch --workdir /work --entrypoint "${entrypoint}" "${image}" "$@" &
     stock_jobs=("$!")
     { read -r -t "${seconds}" <> "${timer}" || { : > "${expired}"; kill -KILL "${stock_jobs[0]}"; }; } 2>/dev/null &
