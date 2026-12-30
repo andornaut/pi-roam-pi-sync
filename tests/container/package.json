@@ -5,7 +5,7 @@
     "lint:markdown": "cd \"$INIT_CWD\" && markdownlint-cli2"
   },
   "dependencies": {
-    "markdownlint-cli2": "0.24.2"
+    "markdownlint-cli2": "0.25.0"
   },
   "overrides": {
     "markdownlint-cli2@0.24.2": {
